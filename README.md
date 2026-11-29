@@ -40,7 +40,7 @@ The thresholds are the ones frozen before the random audit of 120 public charts 
 - Simulation uses Brettel, Viénot and Mollon (1997), with constants from [libDaltonLens](https://github.com/DaltonLens/libDaltonLens). It models dichromacy, not anomalous trichromacy, and is an approximation, not any one person's perception.
 - **The checker has not been validated against people with colour vision deficiency.** A flag is a warning, not proof that a reader fails.
 - It checks colour only. Text size, contrast and meaning carried by colour are out of scope, and passing is not a guarantee of readability.
-- Main colours are found from peaks in a colour histogram. Photos, gradients and compressed images can give false alarms, and very dense charts can merge small but important colours.
+- Main colours are found from peaks in a colour histogram, on the image shrunk to at most 1000 px on its longer side by averaging (not by the browser's canvas scaling, which gave a different result on 8 of 120 test charts; at 480 px thin lines were blended with the background and often missed). Photos, gradients and compressed images can give false alarms, and very dense charts or overlapping lines can merge small but important colours. A logo or other dark mark can be counted as a chart colour.
 
 ## Run it
 

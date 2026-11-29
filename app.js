@@ -24,7 +24,7 @@
 
   /* ---------- 图片分析 ---------- */
 
-  var MAXDIM = 480;                 // 与 ctool.js 的四宫格保持一致
+  var MAXDIM = 1000;                // 分析的最长边。480 会把细线的颜色混进底色，主色提取就找不到它们；ctool.js 的四宫格另有自己的 480
   var TYPE_KEY = { protan: 'ct.protan', deutan: 'ct.deutan', tritan: 'ct.tritan' };
 
   var wrap = document.getElementById('ctAnalysis');
@@ -42,6 +42,44 @@
     });
   }
 
+  /* Shrink the image to w x h for the analysis by averaging the source pixels that fall in each
+     output pixel (the same step the batch audit uses in Node). canvas drawImage() samples instead of
+     averaging, which on thin lines gave different colours and, on 8 of the 120 audit charts, a different
+     result. Images above 16 million pixels fall back to drawImage so the page stays responsive. */
+  function scaleForAnalysis(img, w, h) {
+    var W = img.naturalWidth, H = img.naturalHeight;
+    if (w === W && h === H) {
+      var c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+      var x0 = c0.getContext('2d'); x0.drawImage(img, 0, 0);
+      return x0.getImageData(0, 0, W, H);
+    }
+    if (W * H > 16e6) {
+      var cf = document.createElement('canvas'); cf.width = w; cf.height = h;
+      var xf = cf.getContext('2d'); xf.drawImage(img, 0, 0, w, h);
+      return xf.getImageData(0, 0, w, h);
+    }
+    var cs = document.createElement('canvas'); cs.width = W; cs.height = H;
+    var xs = cs.getContext('2d'); xs.drawImage(img, 0, 0);
+    var src = xs.getImageData(0, 0, W, H).data;
+    var out = new Uint8ClampedArray(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      var y0 = Math.floor(y * H / h), y1 = Math.max(y0 + 1, Math.floor((y + 1) * H / h));
+      for (var x = 0; x < w; x++) {
+        var xa = Math.floor(x * W / w), xb = Math.max(xa + 1, Math.floor((x + 1) * W / w));
+        var r = 0, g = 0, b = 0, a = 0, n = 0;
+        for (var yy = y0; yy < y1; yy++) {
+          for (var xx = xa; xx < xb; xx++) {
+            var i = (yy * W + xx) * 4;
+            r += src[i]; g += src[i + 1]; b += src[i + 2]; a += src[i + 3]; n++;
+          }
+        }
+        var o = (y * w + x) * 4;
+        out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; out[o + 3] = a / n;
+      }
+    }
+    return new ImageData(out, w, h);
+  }
+
   function load(file) {
     wrap.hidden = false;
     statusEl.textContent = t('an.working');
@@ -55,11 +93,7 @@
         var w = Math.max(1, Math.round(img.naturalWidth * scale));
         var h = Math.max(1, Math.round(img.naturalHeight * scale));
 
-        var off = document.createElement('canvas');
-        off.width = w; off.height = h;
-        var octx = off.getContext('2d');
-        octx.drawImage(img, 0, 0, w, h);
-        var data = octx.getImageData(0, 0, w, h);
+        var data = scaleForAnalysis(img, w, h);
 
         /* 分析是同步的纯计算，480px 的图在几十毫秒量级；先让"分析中"
            渲染出来再开跑，按钮才不会看起来没反应。
