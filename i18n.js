@@ -47,7 +47,7 @@ var I18N = {
     "an.swatchref": "{hex} (swatch {n})",
     "an.row.fix": "Change {b} to {new}",
     "an.row.nofix": "No lightness-only fix works here without turning it into a different colour. This pair needs a second cue.",
-    "an.caveat": "Simulation is an approximation, and this check only looks at colour. A pair that passes here can still be unreadable for other reasons — small type, low contrast, or colour carrying meaning on its own.",
+    "an.caveat": "A merging pair matters less if the chart already names its marks (labels at the ends of lines, names on bars) and the marks do not cross; the tool cannot see labels, so check that by eye. Simulation is an approximation, and this check only looks at colour. A pair that passes here can still be unreadable for other reasons — small type, low contrast, or colour carrying meaning on its own.",
     "foot.about": "Everything runs in your browser. No image is uploaded, and nothing is stored.",
     "an.row.detail.high": "Hue difference collapses from {orig} to {sim} and only {light} of lightness remains — close to indistinguishable.",
     "an.row.detail.moderate": "Hue difference collapses from {orig} to {sim}; a lightness difference of {light} is what is left to tell them apart. Workable on large blocks, unreliable on thin strokes, small icons or a dimmed screen.",
