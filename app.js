@@ -106,6 +106,7 @@
              使用者自己的色号，报告才能说"撞的是你配色里的 2 号和 4 号"。 */
           var ref = window.__ctoolPalette ? window.__ctoolPalette() : [];
           var result = CVDAnalyse.run(data, w, h, ref);
+          TTEClash.applyStrict(CVD, data, result);   /* confirmed pairs stay in result.findings; borderline in result.borderline */
           /* 留住原图与缩放比：分析在 480px 上跑（快），但导出要用原分辨率 */
           lastAnalysis = { result: result, imageData: data, w: w, h: h,
                            source: img, scale: scale, palette: ref };
@@ -127,18 +128,20 @@
     listEl.innerHTML = '';
     shownCues = {};
 
-    var soft = softOf(result);
+    var soft = softOf(result), maybe = result.borderline || [];
     if (!result.findings.length) {
-      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length);
+      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length);
       statusEl.className = 'an-status is-clean';
+      addMaybe(maybe);
       addSoft(soft);
+      addStrictNote(result);
       addCaveat();
       return;
     }
 
     statusEl.className = 'an-status is-warn';
     var nHigh = result.findings.filter(function (f) { return f.severity === 'high'; }).length;
-    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length);
+    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length);
 
     /* 颜色本身是不是超载了？这跟色觉障碍无关，是更上游的问题：
        类别多到一定程度，谁都记不住颜色对应哪一类。放在最前面，
@@ -155,7 +158,9 @@
     result.findings.forEach(function (f, i) {
       listEl.appendChild(findingRow(f, i + 1));
     });
+    addMaybe(maybe);
     addSoft(soft);
+    addStrictNote(result);
 
     addRepair(state);
     addExportButton(state);
@@ -176,11 +181,28 @@
       var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
       return Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18 && c.share >= 0.0006;
     });
-    var hard = {}; result.findings.forEach(function (f) { hard[[f.hexA, f.hexB].sort().join('|')] = 1; });
+    var hard = {}; (result.allFindings || result.findings).forEach(function (f) { hard[[f.hexA, f.hexB].sort().join('|')] = 1; });
     return REP.softPairs(cs.map(function (c) { return c.rgb; }))
       .filter(function (q) { return !hard[[cs[q.i].hex, cs[q.j].hex].sort().join('|')]; })
       .sort(function (a, b) { return a.light - b.light; }).slice(0, 3)
       .map(function (q) { return { a: cs[q.i].hex, b: cs[q.j].hex, types: q.types }; });
+  }
+  /* the closer-call tier: flagged by the checker, real chart colours, but only one of the two simulations (or a slightly larger difference) says they merge */
+  function addMaybe(maybe) {
+    if (!maybe.length) return;
+    var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.maybe.head'); listEl.appendChild(h);
+    var ul = document.createElement('ul'); ul.className = 'ct-pairs';
+    ul.innerHTML = maybe.slice(0, 6).map(function (f) { return TTEUI.pairRow({ a: f.hexA, b: f.hexB, i: null, j: null, severity: 'maybe', types: f.types }); }).join('');
+    listEl.appendChild(ul);
+  }
+  function addStrictNote(result) {
+    if (!result.dropped || !(result.dropped.obvious + result.dropped.artefact)) return;
+    var p = document.createElement('p'); p.className = 'an-caveat mono-note';
+    var parts = [];
+    if (result.dropped.obvious) parts.push(fill(t('an.strict.obv'), { n: result.dropped.obvious }));
+    if (result.dropped.artefact) parts.push(fill(t('an.strict.art'), { n: result.dropped.artefact }));
+    p.textContent = fill(t('an.strict.note'), { n: result.dropped.obvious + result.dropped.artefact, parts: parts.join('; ') });
+    listEl.appendChild(p);
   }
   function addSoft(soft) {
     if (!soft.length) return;
@@ -200,7 +222,7 @@
     setTimeout(function () {
       if (!document.body.contains(box)) return;
       var cols = state.result.colours, inF = {}, idx = [];
-      state.result.findings.forEach(function (f) { inF[f.hexA] = 1; inF[f.hexB] = 1; });
+      (state.result.allFindings || state.result.findings).forEach(function (f) { inF[f.hexA] = 1; inF[f.hexB] = 1; });
       cols.forEach(function (c, i) {
         var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
         if (inF[c.hex] || Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18) idx.push(i);

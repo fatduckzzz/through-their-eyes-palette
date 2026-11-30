@@ -1,0 +1,138 @@
+/* clash.js: the strict check. Takes the pairs the checker flagged and sorts each into one of four tiers by looking at the
+   actual chart pixels and at two independent simulations. The criteria were written down before any pair was checked
+   (chart_audit/v4_plan_b/protocol_v4_clash_check.md in the open repository); nothing here was tuned afterwards.
+
+   confirmed   both colours are real colours of the chart, the two are near-identical under BOTH the Brettel simulation used
+               by the checker and the Machado et al. 2009 dichromacy matrices (CIEDE2000 < 10 and lightness difference < 10
+               for a flagged type), and they were clearly different in typical vision (CIEDE2000 >= 20)
+   borderline  real colours, but only one simulation (or a slightly larger difference) says they collapse
+   obvious     real colours, but under both simulations a visible shade step remains (lightness difference >= 12 or
+               CIEDE2000 >= 12 for every flagged type): not a clash
+   artefact    one of the two "colours" is not a chart colour: an antialiasing blend, a tiny speck, or a header or footer band
+
+   Works in the browser (global TTEClash, needs CVD from cvd.js) and in Node (module.exports). ES5, no dependencies. */
+var TTEClash = (function () {
+  'use strict';
+
+  var MACH = {
+    protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+    tritan: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]]
+  };
+  var CRIT = { CONF_DE: 10, CONF_DL: 10, ORIG_DE: 20, OBV: 12, TOL: 12, FLAT_MIN: 60, THIN_TOTAL: 300, BLEND_DIST: 10, BAND_TOP: 0.15, BAND_BOTTOM: 0.08, BAND_SHARE: 0.8, BAND_WIDTH: 0.25, BAND_EDGE: 0.01 };
+
+  function hex2rgb(h) { var v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+  function toLin(v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+  function toSrgb(l) { l = Math.max(0, Math.min(1, l)); return 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055); }
+  function machado(rgb, type) {
+    var M = MACH[type], l = [toLin(rgb[0]), toLin(rgb[1]), toLin(rgb[2])];
+    return [0, 1, 2].map(function (r) { return toSrgb(M[r][0] * l[0] + M[r][1] * l[1] + M[r][2] * l[2]); });
+  }
+
+  /* CIEDE2000, Sharma, Wu and Dalal 2005 */
+  function de2000(l1, l2) {
+    var rad = function (d) { return d * Math.PI / 180; }, deg = function (r) { return r * 180 / Math.PI; };
+    var L1 = l1[0], a1 = l1[1], b1 = l1[2], L2 = l2[0], a2 = l2[1], b2 = l2[2];
+    var C1 = Math.sqrt(a1 * a1 + b1 * b1), C2 = Math.sqrt(a2 * a2 + b2 * b2), Cb = (C1 + C2) / 2;
+    var G = 0.5 * (1 - Math.sqrt(Math.pow(Cb, 7) / (Math.pow(Cb, 7) + Math.pow(25, 7))));
+    var a1p = (1 + G) * a1, a2p = (1 + G) * a2, C1p = Math.sqrt(a1p * a1p + b1 * b1), C2p = Math.sqrt(a2p * a2p + b2 * b2);
+    function hue(b, a) { if (b === 0 && a === 0) return 0; var x = deg(Math.atan2(b, a)); return x < 0 ? x + 360 : x; }
+    var h1p = hue(b1, a1p), h2p = hue(b2, a2p), dLp = L2 - L1, dCp = C2p - C1p, dhp = 0;
+    if (C1p * C2p !== 0) { dhp = h2p - h1p; if (dhp > 180) dhp -= 360; else if (dhp < -180) dhp += 360; }
+    var dHp = 2 * Math.sqrt(C1p * C2p) * Math.sin(rad(dhp / 2)), Lbp = (L1 + L2) / 2, Cbp = (C1p + C2p) / 2, hbp;
+    if (C1p * C2p === 0) hbp = h1p + h2p; else if (Math.abs(h1p - h2p) <= 180) hbp = (h1p + h2p) / 2; else hbp = (h1p + h2p + (h1p + h2p < 360 ? 360 : -360)) / 2;
+    var T = 1 - 0.17 * Math.cos(rad(hbp - 30)) + 0.24 * Math.cos(rad(2 * hbp)) + 0.32 * Math.cos(rad(3 * hbp + 6)) - 0.20 * Math.cos(rad(4 * hbp - 63));
+    var dth = 30 * Math.exp(-Math.pow((hbp - 275) / 25, 2)), Rc = 2 * Math.sqrt(Math.pow(Cbp, 7) / (Math.pow(Cbp, 7) + Math.pow(25, 7)));
+    var Sl = 1 + 0.015 * Math.pow(Lbp - 50, 2) / Math.sqrt(20 + Math.pow(Lbp - 50, 2)), Sc = 1 + 0.045 * Cbp, Sh = 1 + 0.015 * Cbp * T, Rt = -Math.sin(rad(2 * dth)) * Rc;
+    return Math.sqrt(Math.pow(dLp / Sl, 2) + Math.pow(dCp / Sc, 2) + Math.pow(dHp / Sh, 2) + Rt * (dCp / Sc) * (dHp / Sh));
+  }
+
+  function rgbHex(c) { return '#' + c.map(function (v) { var s = Math.max(0, Math.min(255, Math.round(v))).toString(16); return s.length < 2 ? '0' + s : s; }).join('').toUpperCase(); }
+
+  /* pixels within TOL (max channel) of a colour, how many of them have all four neighbours within TOL too (flat support),
+     how many of those flat pixels lie outside the top and bottom bands, and the band statistics used for header detection */
+  function support(img, rgb) {
+    var data = img.data, W = img.width, H = img.height, tol = CRIT.TOL, n = W * H;
+    var near = new Uint8Array(n), total = 0, i, p;
+    for (i = 0, p = 0; i < n; i++, p += 4) {
+      if (Math.abs(data[p] - rgb[0]) <= tol && Math.abs(data[p + 1] - rgb[1]) <= tol && Math.abs(data[p + 2] - rgb[2]) <= tol) { near[i] = 1; total++; }
+    }
+    var flat = 0, flatMid = 0, topRows = Math.round(H * CRIT.BAND_TOP), botFrom = H - Math.round(H * CRIT.BAND_BOTTOM);
+    var inEdge = 0, rowMax = 0, minY = H, maxY = 0, x, y, rowCount;
+    for (y = 0; y < H; y++) {
+      rowCount = 0;
+      for (x = 0; x < W; x++) {
+        i = y * W + x;
+        if (!near[i]) continue;
+        rowCount++;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (y < topRows || y >= botFrom) inEdge++;
+        if (y > 0 && y < H - 1 && x > 0 && x < W - 1 && near[i - 1] && near[i + 1] && near[i - W] && near[i + W]) { flat++; if (y >= topRows && y < botFrom) flatMid++; }
+      }
+      if ((y < topRows || y >= botFrom) && rowCount > rowMax) rowMax = rowCount;
+    }
+    var band = total > 0 && inEdge / total >= CRIT.BAND_SHARE && rowMax >= W * CRIT.BAND_WIDTH &&
+      (minY <= H * CRIT.BAND_EDGE || maxY >= H - 1 - H * CRIT.BAND_EDGE);
+    return { total: total, flat: flat, flatMid: flatMid, band: band };
+  }
+
+  /* is rgb a mixture of two of the other colours of the chart (an antialiasing edge)? */
+  function isBlend(rgb, others) {
+    for (var i = 0; i < others.length; i++) for (var j = i + 1; j < others.length; j++) {
+      var a = others[i], b = others[j], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [rgb[0] - a[0], rgb[1] - a[1], rgb[2] - a[2]];
+      var dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]; if (dd < 900) continue;
+      var t = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd; if (t < 0.08 || t > 0.92) continue;
+      var q = [a[0] + t * d[0] - rgb[0], a[1] + t * d[1] - rgb[1], a[2] + t * d[2] - rgb[2]];
+      if (Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) <= CRIT.BLEND_DIST) return true;
+    }
+    return false;
+  }
+
+  /* CVD is the cvd.js module (rgb2lab, simulate). img = {data, width, height} at the analysis size. res = CVDAnalyse.run(...) result.
+     Returns one record per finding, in the order of res.findings. */
+  function verify(CVD, img, res) {
+    var lab = function (c) { return CVD.rgb2lab(c[0], c[1], c[2]); };
+    var cache = {}, colourRgbs = res.colours.map(function (c) { return c.rgb; });
+    function sup(rgb) { var k = rgbHex(rgb); return cache[k] || (cache[k] = support(img, rgb)); }
+    function realness(rgb) {
+      var s = sup(rgb);
+      if (s.band) return { ok: false, why: 'band' };
+      if (s.flat >= CRIT.FLAT_MIN) return { ok: true, why: 'flat' };
+      var others = colourRgbs.filter(function (x) { var dx = x[0] - rgb[0], dy = x[1] - rgb[1], dz = x[2] - rgb[2]; return Math.sqrt(dx * dx + dy * dy + dz * dz) > 8; });
+      if (s.total >= CRIT.THIN_TOTAL && !isBlend(rgb, others)) return { ok: true, why: 'thin' };
+      return { ok: false, why: s.total >= CRIT.THIN_TOTAL ? 'blend' : 'tiny' };
+    }
+    return res.findings.map(function (f) {
+      var a = hex2rgb(f.hexA), b = hex2rgb(f.hexB), ra = realness(a), rb = realness(b);
+      var per = f.types.map(function (t) {
+        var bA = lab(CVD.simulate(a, t)), bB = lab(CVD.simulate(b, t)), mA = lab(machado(a, t)), mB = lab(machado(b, t));
+        return { t: t, bDE: de2000(bA, bB), bDL: Math.abs(bA[0] - bB[0]), mDE: de2000(mA, mB), mDL: Math.abs(mA[0] - mB[0]) };
+      });
+      var passes = per.filter(function (m) { return m.bDE < CRIT.CONF_DE && m.bDL < CRIT.CONF_DL && m.mDE < CRIT.CONF_DE && m.mDL < CRIT.CONF_DL; });
+      var origDE = de2000(lab(a), lab(b));
+      var obviousAll = per.every(function (m) { return (m.bDL >= CRIT.OBV || m.bDE >= CRIT.OBV) && (m.mDL >= CRIT.OBV || m.mDE >= CRIT.OBV); });
+      var tier;
+      if (!ra.ok || !rb.ok) tier = 'artefact';
+      else if (passes.length && origDE >= CRIT.ORIG_DE) tier = 'confirmed';
+      else if (!passes.length && obviousAll) tier = 'obvious';
+      else tier = 'borderline';
+      var best = per.reduce(function (m, x) { return x.bDE + x.mDE < m.bDE + m.mDE ? x : m; }, per[0]);
+      return { tier: tier, confirmedTypes: tier === 'confirmed' ? passes.map(function (m) { return m.t; }) : [], origDE: origDE, real: [ra.why, rb.why],
+               bDE: best.bDE, bDL: best.bDL, mDE: best.mDE, mDL: best.mDL };
+    });
+  }
+
+  /* convenience for the tool: split a checker result into the strict view. Leaves res.findings as the confirmed pairs. */
+  function applyStrict(CVD, img, res) {
+    var tiers = verify(CVD, img, res), all = res.findings;
+    res.allFindings = all;
+    res.tiers = tiers;
+    res.findings = all.filter(function (f, i) { return tiers[i].tier === 'confirmed'; });
+    res.borderline = all.filter(function (f, i) { return tiers[i].tier === 'borderline'; });
+    res.dropped = { obvious: all.filter(function (f, i) { return tiers[i].tier === 'obvious'; }).length, artefact: all.filter(function (f, i) { return tiers[i].tier === 'artefact'; }).length };
+    return res;
+  }
+
+  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, CRIT: CRIT };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = TTEClash;

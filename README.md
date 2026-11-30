@@ -67,3 +67,6 @@ prism.css       the story's look: fonts, glow, glass cards, pill chips, shaped s
 `cvd.js` and `analyse.js` are byte-identical to the copies in the story repository. If you change a threshold, change both places and say so.
 
 Fonts are self-hosted (SIL Open Font License): Fraunces, Hanken Grotesk, Spline Sans Mono.
+
+## Strict check (clash.js)
+After the checker flags a pair, `clash.js` checks it on the chart's own pixels: both colours must be real chart colours (not an edge blend, a speck or a header band), clearly different in typical vision, and near-identical under two independent dichromacy simulations (Brettel et al. and Machado et al. 2009; CIEDE2000 and lightness difference both under 10). Confirmed pairs are the main list; borderline pairs are shown as "a closer call"; pairs that keep a visible shade step, and non-chart colours, are left out with a count. Rules: `chart_audit/v4_plan_b/protocol_v4_clash_check.md` of the open repository. Not validated against readers with colour vision deficiency; deliberately strict.
