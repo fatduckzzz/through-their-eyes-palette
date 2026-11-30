@@ -128,12 +128,13 @@
     listEl.innerHTML = '';
     shownCues = {};
 
-    var soft = softOf(result), maybe = result.borderline || [];
+    var soft = softOf(result), maybe = result.borderline || [], low = lowContrastOf(state);
     if (!result.findings.length) {
-      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length);
+      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length, low.length);
       statusEl.className = 'an-status is-clean';
       addMaybe(maybe);
       addSoft(soft);
+      addLow(low);
       addStrictNote(result);
       addCaveat();
       return;
@@ -141,7 +142,7 @@
 
     statusEl.className = 'an-status is-warn';
     var nHigh = result.findings.filter(function (f) { return f.severity === 'high'; }).length;
-    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length);
+    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length, low.length);
 
     /* 颜色本身是不是超载了？这跟色觉障碍无关，是更上游的问题：
        类别多到一定程度，谁都记不住颜色对应哪一类。放在最前面，
@@ -160,6 +161,7 @@
     });
     addMaybe(maybe);
     addSoft(soft);
+    addLow(low);
     addStrictNote(result);
 
     addRepair(state);
@@ -186,6 +188,29 @@
       .filter(function (q) { return !hard[[cs[q.i].hex, cs[q.j].hex].sort().join('|')]; })
       .sort(function (a, b) { return a.light - b.light; }).slice(0, 3)
       .map(function (q) { return { a: cs[q.i].hex, b: cs[q.j].hex, types: q.types }; });
+  }
+  /* marks that nearly vanish against the background: WCAG 1.4.11 asks for 3:1 for the parts of a graphic that carry meaning. Background = the most common colour of the image. */
+  function relLum(c) { function f(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); } return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
+  function ratio(a, b) { var x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function lowContrastOf(state) {
+    var d = state.imageData.data, n = d.length / 4, cnt = {}, best = null, bestN = 0, i, k;
+    for (i = 0; i < n; i += 3) {
+      k = (d[i * 4] >> 4) * 256 + (d[i * 4 + 1] >> 4) * 16 + (d[i * 4 + 2] >> 4);
+      cnt[k] = (cnt[k] || 0) + 1; if (cnt[k] > bestN) { bestN = cnt[k]; best = k; }
+    }
+    if (best == null) return [];
+    var bg = [((best >> 8) & 15) * 17, ((best >> 4) & 15) * 17, (best & 15) * 17];
+    return state.result.colours.filter(function (c) {
+      var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
+      return Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18 && c.share >= 0.0006 && ratio(c.rgb, bg) < 3;
+    }).slice(0, 3).map(function (c) { return { a: c.hex, b: CVDAnalyse.rgb2hex(bg), ratio: ratio(c.rgb, bg).toFixed(1) }; });
+  }
+  function addLow(low) {
+    if (!low.length) return;
+    var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.low.head'); listEl.appendChild(h);
+    var ul = document.createElement('ul'); ul.className = 'ct-pairs';
+    ul.innerHTML = low.map(function (q) { return TTEUI.pairRow({ a: q.a, b: q.b, i: null, j: null, severity: 'low', types: [], ratio: q.ratio }); }).join('');
+    listEl.appendChild(ul);
   }
   /* the closer-call tier: flagged by the checker, real chart colours, but only one of the two simulations (or a slightly larger difference) says they merge */
   function addMaybe(maybe) {
@@ -241,10 +266,17 @@
       });
       h += '</div>';
       if (rep.soft > 0) h += '<p class="ct-repair-p ct-repair-left">' + TTEUI.esc(fill(t('ct.repair.softleft'), { n: rep.soft })) + '</p>';
-      h += '<button type="button" class="btn ghost ct-copy">' + TTEUI.esc(t('ct.repair.copy')) + '</button>' +
+      h += '<button type="button" class="btn ghost ct-copy">' + TTEUI.esc(t('ct.repair.copy')) + '</button> <button type="button" class="btn ghost ct-copy2" data-f="css">' + TTEUI.esc(t('ct.export.css')) + '</button> <button type="button" class="btn ghost ct-copy2" data-f="json">' + TTEUI.esc(t('ct.export.json')) + '</button>' +
         '<p class="mono-note ct-repair-caveat">' + TTEUI.esc(t('an.repair.note')) + '</p>' +
         '<p class="mono-note ct-repair-caveat">' + TTEUI.esc(t('ct.repair.caveat')) + '</p>';
       box.innerHTML = h;
+      var newCols = rep.moved.map(function (k) { return CVDAnalyse.rgb2hex(r8(rep.colours[k])); });
+      [].forEach.call(box.querySelectorAll('.ct-copy2'), function (b2) {
+        b2.addEventListener('click', function () {
+          var tx = b2.getAttribute('data-f') === 'css' ? ':root {\n' + newCols.map(function (c, j) { return '  --chart-' + (j + 1) + ': ' + c + ';'; }).join('\n') + '\n}' : JSON.stringify(newCols);
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(tx).then(function () { var o = b2.textContent; b2.textContent = t('ct.repair.copied'); setTimeout(function () { b2.textContent = o; }, 2000); }, function () {});
+        });
+      });
       var btn = box.querySelector('.ct-copy'), text = 'Colour changes (old -> new):\n' + list.join('\n');
       btn.addEventListener('click', function () {
         function done() { btn.textContent = t('ct.repair.copied'); setTimeout(function () { btn.textContent = t('ct.repair.copy'); }, 2000); }
@@ -538,7 +570,24 @@
       cell.appendChild(lab);
       sims.appendChild(cell);
     });
+    if (f.mildest && f.mildest.sev < 1) {
+      var mc = document.createElement('div');
+      mc.className = 'an-sim is-hit';
+      var ha = hexAt(f.hexA, f.mildest.type, f.mildest.sev), hb = hexAt(f.hexB, f.mildest.type, f.mildest.sev);
+      mc.appendChild(pairSwatch(ha, hb));
+      var ml = document.createElement('span');
+      ml.textContent = fill(t('an.sev.cell'), { pct: Math.round(f.mildest.sev * 100) });
+      mc.appendChild(ml);
+      sims.appendChild(mc);
+    }
     row.appendChild(sims);
+
+    if (f.mildest) {
+      var sp = document.createElement('p');
+      sp.className = 'an-row-types';
+      sp.textContent = fill(t('an.sev.mild'), { pct: Math.round(f.mildest.sev * 100), type: t('ct.' + f.mildest.type) });
+      row.appendChild(sp);
+    }
 
     var types = document.createElement('p');
     types.className = 'an-row-types';
@@ -602,6 +651,12 @@
      读者要停一下才知道是"配色表里的第 2 格"。写清楚。 */
   function label(hex, match) {
     return match ? fill(t('an.swatchref'), { n: match.index + 1, hex: hex }) : hex;
+  }
+
+  /* the pair as seen with a milder (anomalous) deficiency: Machado model at a severity below 1 */
+  function hexAt(hex, type, sev) {
+    var v = parseInt(hex.slice(1), 16);
+    return CVDAnalyse.rgb2hex(r8(TTEClash.machado([(v >> 16) & 255, (v >> 8) & 255, v & 255], type, sev)));
   }
 
   function simHex(hex, type) {

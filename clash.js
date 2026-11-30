@@ -24,9 +24,22 @@ var TTEClash = (function () {
   function hex2rgb(h) { var v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
   function toLin(v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
   function toSrgb(l) { l = Math.max(0, Math.min(1, l)); return 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055); }
-  function machado(rgb, type) {
-    var M = MACH[type], l = [toLin(rgb[0]), toLin(rgb[1]), toLin(rgb[2])];
-    return [0, 1, 2].map(function (r) { return toSrgb(M[r][0] * l[0] + M[r][1] * l[1] + M[r][2] * l[2]); });
+  /* sev = 1 is dichromacy (the published matrix); lower values blend the matrix linearly with the identity,
+     a common approximation of anomalous trichromacy (Machado et al. publish matrices for each severity; they are close to linear) */
+  function machado(rgb, type, sev) {
+    var M = MACH[type], l = [toLin(rgb[0]), toLin(rgb[1]), toLin(rgb[2])], k = sev == null ? 1 : sev;
+    return [0, 1, 2].map(function (r) {
+      var id = [0, 0, 0]; id[r] = 1;
+      return toSrgb((1 - k) * l[r] + k * (M[r][0] * l[0] + M[r][1] * l[1] + M[r][2] * l[2]));
+    });
+  }
+  /* the mildest severity (steps of 0.1) at which the pair is already near-identical under the Machado model for this type */
+  function mildestSeverity(a, b, type, lab) {
+    for (var k = 1; k <= 10; k++) {
+      var s = k / 10, la = lab(machado(a, type, s)), lb = lab(machado(b, type, s));
+      if (de2000(la, lb) < CRIT.CONF_DE && Math.abs(la[0] - lb[0]) < CRIT.CONF_DL) return s;
+    }
+    return null;
   }
 
   /* CIEDE2000, Sharma, Wu and Dalal 2005 */
@@ -117,7 +130,9 @@ var TTEClash = (function () {
       else if (!passes.length && obviousAll) tier = 'obvious';
       else tier = 'borderline';
       var best = per.reduce(function (m, x) { return x.bDE + x.mDE < m.bDE + m.mDE ? x : m; }, per[0]);
-      return { tier: tier, confirmedTypes: tier === 'confirmed' ? passes.map(function (m) { return m.t; }) : [], origDE: origDE, real: [ra.why, rb.why],
+      var mild = null;
+      if (tier === 'confirmed') passes.forEach(function (m) { var v = mildestSeverity(a, b, m.t, lab); if (v != null && (mild == null || v < mild.sev)) mild = { sev: v, type: m.t }; });
+      return { tier: tier, confirmedTypes: tier === 'confirmed' ? passes.map(function (m) { return m.t; }) : [], origDE: origDE, real: [ra.why, rb.why], mildest: mild,
                bDE: best.bDE, bDL: best.bDL, mDE: best.mDE, mDL: best.mDL };
     });
   }
@@ -127,12 +142,13 @@ var TTEClash = (function () {
     var tiers = verify(CVD, img, res), all = res.findings;
     res.allFindings = all;
     res.tiers = tiers;
+    all.forEach(function (f, i) { f.tier = tiers[i].tier; f.mildest = tiers[i].mildest; });
     res.findings = all.filter(function (f, i) { return tiers[i].tier === 'confirmed'; });
     res.borderline = all.filter(function (f, i) { return tiers[i].tier === 'borderline'; });
     res.dropped = { obvious: all.filter(function (f, i) { return tiers[i].tier === 'obvious'; }).length, artefact: all.filter(function (f, i) { return tiers[i].tier === 'artefact'; }).length };
     return res;
   }
 
-  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, CRIT: CRIT };
+  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, CRIT: CRIT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TTEClash;
