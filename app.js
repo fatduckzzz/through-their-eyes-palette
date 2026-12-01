@@ -129,6 +129,7 @@
     shownCues = {};
 
     var soft = softOf(result), maybe = result.borderline || [], low = lowContrastOf(state);
+    renderVerdict(result, maybe);
     if (!result.findings.length) {
       statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length, low.length);
       statusEl.className = 'an-status is-clean';
@@ -189,6 +190,18 @@
       .sort(function (a, b) { return a.light - b.light; }).slice(0, 3)
       .map(function (q) { return { a: cs[q.i].hex, b: cs[q.j].hex, types: q.types }; });
   }
+  /* one plain sentence per chart, above the details */
+  function renderVerdict(result, maybe) {
+    var el = document.getElementById('anVerdict'); if (!el) return;
+    var n = result.findings.length, kind, tt, ss;
+    if (!n && result.categoricalCount <= 1) { kind = 'one'; tt = t('vd.one.t'); ss = t('vd.one.s'); }
+    else if (n) { kind = 'need'; tt = fill(t('vd.need.t'), { n: n }); ss = t('vd.need.s'); }
+    else if (maybe.length) { kind = 'maybe'; tt = fill(t('vd.maybe.t'), { n: maybe.length }); ss = t('vd.maybe.s'); }
+    else { kind = 'none'; tt = t('vd.none.t'); ss = t('vd.none.s'); }
+    el.className = 'an-verdict is-' + kind;
+    el.innerHTML = '<b>' + TTEUI.esc(tt) + '</b><span>' + TTEUI.esc(ss) + '</span>';
+  }
+
   /* marks that nearly vanish against the background: WCAG 1.4.11 asks for 3:1 for the parts of a graphic that carry meaning. Background = the most common colour of the image. */
   function relLum(c) { function f(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); } return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
   function ratio(a, b) { var x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
@@ -628,8 +641,9 @@
 
     /* 补什么线索，取决于这两块颜色在图上是线、是面还是散点。
        同一种形状的建议只出一次——四条结果重复同一段话是噪音。 */
-    if (shownCues[f.shape]) return row;
-    shownCues[f.shape] = 1;
+    var shapeKey = f.markShape || f.shape;
+    if (shownCues[shapeKey]) return row;
+    shownCues[shapeKey] = 1;
 
     var cue = document.createElement('div');
     cue.className = 'an-cue';
@@ -637,7 +651,7 @@
     cueH.className = 'an-cue-h';
     cueH.textContent = t('an.cue.title');
     var cueP = document.createElement('span');
-    cueP.textContent = t('an.cue.' + f.shape);
+    cueP.textContent = t('an.cue.' + shapeKey);
     cue.appendChild(cueH);
     cue.appendChild(cueP);
     row.appendChild(cue);

@@ -188,3 +188,18 @@ h2{font-weight:300}
 }
 
 @media(max-width:600px){.apair{grid-template-columns:1fr}.panel{padding:20px}}
+
+/* chart check leads; palette editor and the method fold away */
+.ct-fold>summary,.ct-how>summary{cursor:pointer;font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--paper);list-style:none;padding:2px 0}
+.ct-fold>summary::-webkit-details-marker,.ct-how>summary::-webkit-details-marker{display:none}
+.ct-fold>summary::before,.ct-how>summary::before{content:"+ ";color:var(--gold)}
+.ct-fold[open]>summary::before,.ct-how[open]>summary::before{content:"\2212 "}
+.ct-fold[open]>summary{margin-bottom:18px}
+.how-list{margin:14px 0 6px;padding-left:0;list-style:none;display:grid;gap:10px;max-width:78ch}
+.how-list li{font-size:14px;line-height:1.55;color:var(--dim)}
+.an-verdict{margin:0 0 14px;padding:16px 20px;border-radius:16px;border:1px solid var(--glass-b);background:rgba(255,255,255,.03)}
+.an-verdict b{display:block;font-family:var(--serif,inherit);font-size:1.25rem;line-height:1.25;color:var(--paper)}
+.an-verdict span{display:block;margin-top:6px;font-size:14px;line-height:1.5;color:var(--dim)}
+.an-verdict.is-need{border-color:rgba(255,185,168,.55)}
+.an-verdict.is-maybe{border-color:rgba(232,210,122,.5)}
+.an-verdict.is-none,.an-verdict.is-one{border-color:rgba(160,200,160,.4)}

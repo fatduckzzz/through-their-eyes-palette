@@ -3,18 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Palette Tool · Through Their Eyes</title>
-<meta name="description" content="Check a palette or a finished chart for colour-vision deficiency: see it through three kinds of colour vision, find the colour pairs that lose their difference, and get a fix. Everything runs in your browser.">
+<title>Chart colour check · Through Their Eyes</title>
+<meta name="description" content="Check a finished chart image for colour-vision deficiency: the tool names the colour pairs that merge, confirms them on the chart pixels with a second simulation, shows where they sit and proposes new colours. Everything runs in your browser.">
 <!-- 字体自托管，中文走系统栈：Google Fonts 在中国大陆不可达 -->
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="prism.css?v=6">
+<link rel="stylesheet" href="prism.css?v=7">
 </head>
 <body>
 <canvas id="ambient" aria-hidden="true"></canvas>
 
 <header class="masthead">
   <div class="wrap">
-    <span class="brand">Through Their Eyes <em>· Palette tool</em></span>
+    <span class="brand">Through Their Eyes <em>· Chart colour check</em></span>
   </div>
 </header>
 
@@ -28,8 +28,47 @@
     </div>
   </div>
 
+  <!-- ── 图片检查 ─────────────────────────────────────────── -->
+  <section class="panel ct-img">
+    <div class="ct-img-head">
+      <div>
+        <h2 data-i="an.title"></h2>
+        <p class="mono-note" data-i="an.lede"></p>
+      </div>
+      <label class="btn ct-img-upload">
+        <span data-i="ct.img.upload"></span>
+        <input type="file" id="ctImgInput" accept="image/*" hidden>
+      </label>
+    </div>
+
+    <p class="mono-note privacy" data-i="ct.img.note"></p>
+
+    <!-- 分析结果：标注图 + 问题清单 -->
+    <div id="ctAnalysis" hidden>
+      <div class="an-verdict" id="anVerdict" aria-live="polite"></div>
+      <div class="an-status" id="anStatus" aria-live="polite"></div>
+      <div class="an-layout">
+        <figure class="an-figure">
+          <canvas id="anCanvas"></canvas>
+          <figcaption class="mono-note" data-i="an.figcaption"></figcaption>
+        </figure>
+        <div class="an-findings" id="anFindings"></div>
+      </div>
+    </div>
+
+    <!-- 四宫格模拟（原有功能） -->
+    <div id="ctImgGrid" class="ct-img-grid" hidden></div>
+  </section>
+
+  <details class="panel ct-how" id="ctHow">
+    <summary data-i="how.title"></summary>
+    <ol class="how-list"><li data-i="how.1"></li><li data-i="how.2"></li><li data-i="how.3"></li><li data-i="how.4"></li><li data-i="how.5"></li></ol>
+    <p class="mono-note" data-i="how.6"></p>
+  </details>
+
   <!-- ── 配色表 ───────────────────────────────────────────── -->
-  <section class="panel ct-main">
+  <details class="panel ct-main ct-fold" id="ctPalette">
+   <summary data-i="ct.palette.summary"></summary>
    <div class="ct-cols">
    <div class="ct-left">
     <div class="ct-presets">
@@ -84,38 +123,7 @@
     <div id="ctCheck" class="ct-check"></div>
    </div>
    </div>
-  </section>
-
-  <!-- ── 图片检查 ─────────────────────────────────────────── -->
-  <section class="panel ct-img">
-    <div class="ct-img-head">
-      <div>
-        <h2 data-i="an.title"></h2>
-        <p class="mono-note" data-i="an.lede"></p>
-      </div>
-      <label class="btn ct-img-upload">
-        <span data-i="ct.img.upload"></span>
-        <input type="file" id="ctImgInput" accept="image/*" hidden>
-      </label>
-    </div>
-
-    <p class="mono-note privacy" data-i="ct.img.note"></p>
-
-    <!-- 分析结果：标注图 + 问题清单 -->
-    <div id="ctAnalysis" hidden>
-      <div class="an-status" id="anStatus" aria-live="polite"></div>
-      <div class="an-layout">
-        <figure class="an-figure">
-          <canvas id="anCanvas"></canvas>
-          <figcaption class="mono-note" data-i="an.figcaption"></figcaption>
-        </figure>
-        <div class="an-findings" id="anFindings"></div>
-      </div>
-    </div>
-
-    <!-- 四宫格模拟（原有功能） -->
-    <div id="ctImgGrid" class="ct-img-grid" hidden></div>
-  </section>
+  </details>
 
   <footer class="colophon">
     <p data-i="foot.about"></p>
@@ -128,14 +136,14 @@
 </main>
 
 <script src="ambient.js" defer></script>
-<script src="i18n.js?v=13"></script>
+<script src="i18n.js?v=14"></script>
 <script src="cvd.js"></script>
 <script src="analyse.js"></script>
-<script src="clash.js?v=2"></script>
+<script src="clash.js?v=3"></script>
 <script src="pairs.js?v=2"></script>
 <script src="repair.js?v=3"></script>
 <script src="ui.js?v=4"></script>
 <script src="ctool.js?v=6"></script>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

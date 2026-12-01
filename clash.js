@@ -101,6 +101,49 @@ var TTEClash = (function () {
     return false;
   }
 
+  /* What kind of mark does this colour make? 'bar' when most of its pixels lie in axis-aligned filled rectangles that are not tiny
+     (bars, stacked segments, legend boxes are too small to count); otherwise null and the caller keeps the checker's own point/line/area reading.
+     The checker's shape rule has no bar class and describes bars as strokes. Connected components of pixels within 12 RGB units. */
+  function markShape(img, rgb) {
+    var data = img.data, W = img.width, H = img.height, tol = CRIT.TOL, n = W * H, mask = new Uint8Array(n), i, p, total = 0;
+    for (i = 0, p = 0; i < n; i++, p += 4) {
+      if (Math.abs(data[p] - rgb[0]) <= tol && Math.abs(data[p + 1] - rgb[1]) <= tol && Math.abs(data[p + 2] - rgb[2]) <= tol) mask[i] = 1;
+    }
+    var seen = new Uint8Array(n), stack = new Int32Array(n), rectArea = 0, bigRect = 0, all = 0, comps = 0, thick = {}, lineArea = 0, dotArea = 0, dots = 0;
+    for (i = 0; i < n; i++) {
+      if (!mask[i] || seen[i]) continue;
+      var sp = 0, area = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
+      stack[sp++] = i; seen[i] = 1;
+      while (sp) {
+        var q = stack[--sp], x = q % W, y = (q - x) / W; area++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && mask[q - 1] && !seen[q - 1]) { seen[q - 1] = 1; stack[sp++] = q - 1; }
+        if (x < W - 1 && mask[q + 1] && !seen[q + 1]) { seen[q + 1] = 1; stack[sp++] = q + 1; }
+        if (y > 0 && mask[q - W] && !seen[q - W]) { seen[q - W] = 1; stack[sp++] = q - W; }
+        if (y < H - 1 && mask[q + W] && !seen[q + W]) { seen[q + W] = 1; stack[sp++] = q + W; }
+      }
+      if (area < 20) continue;
+      var bw = x1 - x0 + 1, bh = y1 - y0 + 1, fill = area / (bw * bh);
+      all += area; comps++;
+      var longest = Math.max(bw, bh);
+      if (longest >= 40 && fill < 0.35 && area / longest <= 7) lineArea += area;       // long, thin, winding: a line series
+      else if (longest <= 25) { dotArea += area; dots++; }                            // compact: a marker
+      if (fill >= 0.88 && bw >= 3 && bh >= 3 && area >= 30) {
+        rectArea += area;
+        if (bw >= 6 && bh >= 6 && area >= 400) bigRect++;
+        var t = bh > bw ? 'v' + bw : 'h' + bh;          // bars of one series share a thickness (width if vertical, height if horizontal)
+        thick[t] = (thick[t] || 0) + 1;
+      }
+    }
+    var modal = 0, k;
+    for (k in thick) { var c = (thick[k] || 0) + (thick[k.charAt(0) + (+k.slice(1) - 1)] || 0) + (thick[k.charAt(0) + (+k.slice(1) + 1)] || 0); if (c > modal) modal = c; }
+    if (all < 400) return null;
+    if (rectArea / all >= 0.6 && (bigRect >= 1 || modal >= 3)) return 'bar';
+    if (lineArea / all >= 0.5) return 'line';
+    if (dots >= 4 && dotArea / all >= 0.7) return 'point';
+    return null;
+  }
+
   /* CVD is the cvd.js module (rgb2lab, simulate). img = {data, width, height} at the analysis size. res = CVDAnalyse.run(...) result.
      Returns one record per finding, in the order of res.findings. */
   function verify(CVD, img, res) {
@@ -132,7 +175,9 @@ var TTEClash = (function () {
       var best = per.reduce(function (m, x) { return x.bDE + x.mDE < m.bDE + m.mDE ? x : m; }, per[0]);
       var mild = null;
       if (tier === 'confirmed') passes.forEach(function (m) { var v = mildestSeverity(a, b, m.t, lab); if (v != null && (mild == null || v < mild.sev)) mild = { sev: v, type: m.t }; });
-      return { tier: tier, confirmedTypes: tier === 'confirmed' ? passes.map(function (m) { return m.t; }) : [], origDE: origDE, real: [ra.why, rb.why], mildest: mild,
+      var shape = null;
+      if (tier === 'confirmed' || tier === 'borderline') { var sa = markShape(img, a), sb = markShape(img, b); shape = sa === 'bar' || sb === 'bar' ? 'bar' : sa === 'line' || sb === 'line' ? 'line' : sa === 'point' || sb === 'point' ? 'point' : null; }
+      return { tier: tier, shape: shape, confirmedTypes: tier === 'confirmed' ? passes.map(function (m) { return m.t; }) : [], origDE: origDE, real: [ra.why, rb.why], mildest: mild,
                bDE: best.bDE, bDL: best.bDL, mDE: best.mDE, mDL: best.mDL };
     });
   }
@@ -142,13 +187,13 @@ var TTEClash = (function () {
     var tiers = verify(CVD, img, res), all = res.findings;
     res.allFindings = all;
     res.tiers = tiers;
-    all.forEach(function (f, i) { f.tier = tiers[i].tier; f.mildest = tiers[i].mildest; });
+    all.forEach(function (f, i) { f.tier = tiers[i].tier; f.mildest = tiers[i].mildest; f.markShape = tiers[i].shape; });
     res.findings = all.filter(function (f, i) { return tiers[i].tier === 'confirmed'; });
     res.borderline = all.filter(function (f, i) { return tiers[i].tier === 'borderline'; });
     res.dropped = { obvious: all.filter(function (f, i) { return tiers[i].tier === 'obvious'; }).length, artefact: all.filter(function (f, i) { return tiers[i].tier === 'artefact'; }).length };
     return res;
   }
 
-  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, CRIT: CRIT };
+  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, markShape: markShape, CRIT: CRIT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TTEClash;
