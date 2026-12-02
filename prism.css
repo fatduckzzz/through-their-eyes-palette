@@ -203,3 +203,11 @@ h2{font-weight:300}
 .an-verdict.is-need{border-color:rgba(255,185,168,.55)}
 .an-verdict.is-maybe{border-color:rgba(232,210,122,.5)}
 .an-verdict.is-none,.an-verdict.is-one{border-color:rgba(160,200,160,.4)}
+
+.ct-tabs{display:flex;gap:8px;margin:0 0 18px}
+.ct-tab{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;padding:11px 20px;border-radius:999px;border:1px solid var(--glass-b);background:transparent;color:var(--dim);cursor:pointer}
+.ct-tab[aria-selected="true"]{background:var(--paper);color:#0c0c10;border-color:var(--paper)}
+.ct-tab:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.an-sens{margin:10px 0 0;font-size:13px}
+
+.an-sens span{font-size:13px;color:var(--paper)}

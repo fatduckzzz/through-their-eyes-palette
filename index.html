@@ -7,7 +7,7 @@
 <meta name="description" content="Check a finished chart image for colour-vision deficiency: the tool names the colour pairs that merge, confirms them on the chart pixels with a second simulation, shows where they sit and proposes new colours. Everything runs in your browser.">
 <!-- 字体自托管，中文走系统栈：Google Fonts 在中国大陆不可达 -->
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="prism.css?v=7">
+<link rel="stylesheet" href="prism.css?v=8">
 </head>
 <body>
 <canvas id="ambient" aria-hidden="true"></canvas>
@@ -28,6 +28,12 @@
     </div>
   </div>
 
+  <div class="ct-tabs" role="tablist" aria-label="What to check">
+    <button type="button" role="tab" id="tabChart" class="ct-tab" aria-selected="true" aria-controls="panelChart" data-i="tab.chart"></button>
+    <button type="button" role="tab" id="tabPalette" class="ct-tab" aria-selected="false" aria-controls="panelPalette" data-i="tab.palette"></button>
+  </div>
+
+  <div id="panelChart" role="tabpanel" aria-labelledby="tabChart">
   <!-- ── 图片检查 ─────────────────────────────────────────── -->
   <section class="panel ct-img">
     <div class="ct-img-head">
@@ -42,6 +48,8 @@
     </div>
 
     <p class="mono-note privacy" data-i="ct.img.note"></p>
+    <label class="audit-fix an-sens"><input type="checkbox" id="anSens" checked><span data-i="an.sens"></span></label>
+    <p class="mono-note" data-i="an.sens.note"></p>
 
     <!-- 分析结果：标注图 + 问题清单 -->
     <div id="ctAnalysis" hidden>
@@ -65,10 +73,10 @@
     <ol class="how-list"><li data-i="how.1"></li><li data-i="how.2"></li><li data-i="how.3"></li><li data-i="how.4"></li><li data-i="how.5"></li></ol>
     <p class="mono-note" data-i="how.6"></p>
   </details>
+  </div>
 
   <!-- ── 配色表 ───────────────────────────────────────────── -->
-  <details class="panel ct-main ct-fold" id="ctPalette">
-   <summary data-i="ct.palette.summary"></summary>
+  <section class="panel ct-main" id="panelPalette" role="tabpanel" aria-labelledby="tabPalette" hidden>
    <div class="ct-cols">
    <div class="ct-left">
     <div class="ct-presets">
@@ -123,7 +131,7 @@
     <div id="ctCheck" class="ct-check"></div>
    </div>
    </div>
-  </details>
+  </section>
 
   <footer class="colophon">
     <p data-i="foot.about"></p>
@@ -136,7 +144,7 @@
 </main>
 
 <script src="ambient.js" defer></script>
-<script src="i18n.js?v=14"></script>
+<script src="i18n.js?v=17"></script>
 <script src="cvd.js"></script>
 <script src="analyse.js"></script>
 <script src="clash.js?v=3"></script>
@@ -144,6 +152,6 @@
 <script src="repair.js?v=3"></script>
 <script src="ui.js?v=4"></script>
 <script src="ctool.js?v=6"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

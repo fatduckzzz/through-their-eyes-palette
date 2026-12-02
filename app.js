@@ -105,8 +105,7 @@
           /* 把上面那张配色表一起传进去：分析器据此把图里的主色对回
              使用者自己的色号，报告才能说"撞的是你配色里的 2 号和 4 号"。 */
           var ref = window.__ctoolPalette ? window.__ctoolPalette() : [];
-          var result = CVDAnalyse.run(data, w, h, ref);
-          TTEClash.applyStrict(CVD, data, result);   /* confirmed pairs stay in result.findings; borderline in result.borderline */
+          var result = analyseNow(data, w, h, ref);
           /* 留住原图与缩放比：分析在 480px 上跑（快），但导出要用原分辨率 */
           lastAnalysis = { result: result, imageData: data, w: w, h: h,
                            source: img, scale: scale, palette: ref };
@@ -117,6 +116,49 @@
     };
     reader.readAsDataURL(file);
   }
+
+  /* Sensitivity. Standard = the settings frozen before the audits. Sensitive lowers the noise floor and merges fewer hue steps, which finds thin and pale marks
+     and the middle classes of a sequential scale, and also more header-band colours (the strict check drops those as artefacts). Development numbers: sens_strict.js. */
+  var STD = {}, SENS = { MIN_BIN_SHARE: 0.0001, MIN_SHARE: 0.0001, HUE_MERGE_DEG: 3 };
+  Object.keys(SENS).forEach(function (k) { STD[k] = CVDAnalyse.CONFIG[k]; });
+  function setMode(sens) { var m = sens ? SENS : STD; Object.keys(m).forEach(function (k) { CVDAnalyse.CONFIG[k] = m[k]; }); }
+  function analyseNow(data, w, h, ref) {
+    var sensBox = document.getElementById('anSens'), sens = !!(sensBox && sensBox.checked), over = null;
+    if (sens) { setMode(false); over = CVDAnalyse.run(data, w, h, ref).colourOverloaded; }   /* the overload warning counts colours as the audit did */
+    setMode(sens);
+    var result = CVDAnalyse.run(data, w, h, ref);
+    setMode(false);
+    if (over !== null) result.colourOverloaded = over;
+    TTEClash.applyStrict(CVD, data, result);   /* confirmed pairs stay in result.findings; borderline in result.borderline */
+    result.sensitive = sens;
+    return result;
+  }
+  (function () {
+    var box = document.getElementById('anSens'); if (!box) return;
+    box.addEventListener('change', function () {
+      if (!lastAnalysis) return;
+      statusEl.textContent = t('an.working'); listEl.innerHTML = '';
+      setTimeout(function () {
+        lastAnalysis.result = analyseNow(lastAnalysis.imageData, lastAnalysis.w, lastAnalysis.h, lastAnalysis.palette);
+        renderAnalysis(lastAnalysis);
+      }, 16);
+    });
+  })();
+
+  /* two tabs: check a chart / check a palette */
+  (function () {
+    var tabs = { chart: ['tabChart', 'panelChart'], palette: ['tabPalette', 'panelPalette'] };
+    function show(which) {
+      Object.keys(tabs).forEach(function (k) {
+        var on = k === which;
+        document.getElementById(tabs[k][0]).setAttribute('aria-selected', String(on));
+        document.getElementById(tabs[k][1]).hidden = !on;
+      });
+      try { history.replaceState(null, '', which === 'palette' ? '#palette' : location.pathname + location.search); } catch (e) { /* file: pages */ }
+    }
+    Object.keys(tabs).forEach(function (k) { var b = document.getElementById(tabs[k][0]); if (b) b.addEventListener('click', function () { show(k); }); });
+    show(location.hash === '#palette' ? 'palette' : 'chart');
+  })();
 
   function renderAnalysis(state) {
     var result = state.result, w = state.w, h = state.h;
