@@ -81,6 +81,7 @@ var CVDAnalyse = (function () {
        只对应很小的实际色差，该并；两个饱和的设计色离底色远，8.5 度就是
        38 个 RGB 单位的实际差别，不该并。 */
     RAY_PERP_MAX: 12,
+    RAY_KEEP_SHARE: 1e9,   // a colour covering at least this share of the image is never folded into another as its faded variant; off for the audited rule
     HUE_MERGE_DEG: 8,         // 色相角差小于这个度数，算同一个设计色的深浅
     HUE_MERGE_MIN_CHROMA: 18, // 彩度低于此不参与色相归并（色相角是噪声）
     ORIGINAL_CHROMA_MIN: 25, // 原图里这两色的色度差要够大，才说明设计本来指望靠颜色区分
@@ -116,6 +117,7 @@ var CVDAnalyse = (function () {
        安全的色阶还挨三条告警，就不会再信这个工具了。 */
     SIM_LIGHT_SAFE: 18,
     SIM_LIGHT_TARGET: 28,  // 建议改法要达到的模拟后明度差
+    CATEGORICAL_CHROMA: 18, // a colour with more CIELAB chroma than this counts as a category colour; check.js lowers it to see muted colours, greys and black too
     CATEGORICAL_MAX: 5,    // 超过这么多主色在做分类编码，颜色本身就超载了
     CONTACT_MIN: 60,       // 相邻像素对少于这个数视为"没挨着"
     /* 占比低于这个数的主色忽略。
@@ -241,7 +243,7 @@ var CVDAnalyse = (function () {
       var len = Math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]);
       if (len < 1) { groupOf[ix] = -1; return; }        // 就是底色本身
       var dir = [v[0]/len, v[1]/len, v[2]/len];
-      for (var gi = 0; gi < groups.length; gi++) {
+      for (var gi = chosen[ix].n >= CONFIG.RAY_KEEP_SHARE * total ? groups.length : 0; gi < groups.length; gi++) {
         var d = groups[gi].dir;
         var proj = v[0]*d[0] + v[1]*d[1] + v[2]*d[2];
         if (proj <= 0) continue;                       // 在底色另一侧，不是同一束
@@ -535,7 +537,7 @@ var CVDAnalyse = (function () {
        颜色与类别的对应关系，那时候该做的是直接标注而不是继续调色。 */
     var categorical = keep.filter(function (c) {
       var lab = labs[c];
-      return Math.sqrt(lab[1] * lab[1] + lab[2] * lab[2]) > 18;
+      return Math.sqrt(lab[1] * lab[1] + lab[2] * lab[2]) > CONFIG.CATEGORICAL_CHROMA;
     });
     var categoricalSet = {};
     categorical.forEach(function (c) { categoricalSet[c] = 1; });
@@ -665,5 +667,5 @@ var CVDAnalyse = (function () {
     };
   }
 
-  return { run: run, simulate: simulate, rgb2hex: rgb2hex, deltaE: deltaE, rgb2lab: rgb2lab, CONFIG: CONFIG };
+  return { run: run, suggest: suggest, simulate: simulate, rgb2hex: rgb2hex, deltaE: deltaE, rgb2lab: rgb2lab, CONFIG: CONFIG };
 })();

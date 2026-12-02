@@ -42,6 +42,8 @@
     });
   }
 
+  function onWhite(ctx, w, h) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+
   /* Shrink the image to w x h for the analysis by averaging the source pixels that fall in each
      output pixel (the same step the batch audit uses in Node). canvas drawImage() samples instead of
      averaging, which on thin lines gave different colours and, on 8 of the 120 audit charts, a different
@@ -50,16 +52,16 @@
     var W = img.naturalWidth, H = img.naturalHeight;
     if (w === W && h === H) {
       var c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
-      var x0 = c0.getContext('2d'); x0.drawImage(img, 0, 0);
+      var x0 = c0.getContext('2d'); onWhite(x0, W, H); x0.drawImage(img, 0, 0);
       return x0.getImageData(0, 0, W, H);
     }
     if (W * H > 16e6) {
       var cf = document.createElement('canvas'); cf.width = w; cf.height = h;
-      var xf = cf.getContext('2d'); xf.drawImage(img, 0, 0, w, h);
+      var xf = cf.getContext('2d'); onWhite(xf, w, h); xf.drawImage(img, 0, 0, w, h);
       return xf.getImageData(0, 0, w, h);
     }
     var cs = document.createElement('canvas'); cs.width = W; cs.height = H;
-    var xs = cs.getContext('2d'); xs.drawImage(img, 0, 0);
+    var xs = cs.getContext('2d'); onWhite(xs, W, H); xs.drawImage(img, 0, 0);
     var src = xs.getImageData(0, 0, W, H).data;
     var out = new Uint8ClampedArray(w * h * 4);
     for (var y = 0; y < h; y++) {
@@ -120,21 +122,12 @@
     reader.readAsDataURL(file);
   }
 
-  /* Sensitivity. Standard = the settings frozen before the audits. Sensitive lowers the noise floor and merges fewer hue steps, which finds thin and pale marks
-     and the middle classes of a sequential scale, and also more header-band colours (the strict check drops those as artefacts). Development numbers: sens_strict.js. */
-  var STD = {}, SENS = { MIN_BIN_SHARE: 0.0001, MIN_SHARE: 0.0001, HUE_MERGE_DEG: 3 };
-  Object.keys(SENS).forEach(function (k) { STD[k] = CVDAnalyse.CONFIG[k]; });
-  function setMode(sens) { var m = sens ? SENS : STD; Object.keys(m).forEach(function (k) { CVDAnalyse.CONFIG[k] = m[k]; }); }
+  /* The check itself is in check.js, so that exactly the same code can be tested outside the browser. The tick box chooses between the
+     audited noise floors and the lower ones, which find thin and pale marks. */
+  var CHECK = TTECheck.make(CVD, CVDAnalyse, TTEClash, TTERepair), REP = CHECK.repair;
   function analyseNow(data, w, h, ref) {
-    var sensBox = document.getElementById('anSens'), sens = !!(sensBox && sensBox.checked), over = null;
-    if (sens) { setMode(false); over = CVDAnalyse.run(data, w, h, ref).colourOverloaded; }   /* the overload warning counts colours as the audit did */
-    setMode(sens);
-    var result = CVDAnalyse.run(data, w, h, ref);
-    setMode(false);
-    if (over !== null) result.colourOverloaded = over;
-    TTEClash.applyStrict(CVD, data, result);   /* confirmed pairs stay in result.findings; borderline in result.borderline */
-    result.sensitive = sens;
-    return result;
+    var box = document.getElementById('anSens');
+    return CHECK.run(data.data, w, h, ref, !!(box && box.checked));
   }
   (function () {
     var box = document.getElementById('anSens'); if (!box) return;
@@ -229,24 +222,27 @@
     listEl.innerHTML = '';
     shownCues = {};
 
-    var lit = softOf(state), near = lit.near, soft = lit.soft, maybe = result.borderline || [], low = lowContrastOf(state);
-    renderVerdict(result, maybe, near);
+    var near = result.near, soft = result.soft, maybe = result.borderline, fades = result.fades, low = lowContrastOf(state);
+    renderVerdict(result);
     if (!result.findings.length) {
-      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length + near.length, low.length);
+      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length + near.length, low.length, fades.length);
       statusEl.className = 'an-status is-clean';
       paintChart(state);
+      addFades(fades);
       addNear(near);
       addMaybe(maybe);
+      addEveryone(result.everyone);
       addSoft(soft);
       addLow(low);
       addStrictNote(result);
+      if (fades.length) addRepair(state);
       addCaveat();
       return;
     }
 
     statusEl.className = 'an-status is-warn';
     var nHigh = result.findings.filter(function (f) { return f.severity === 'high'; }).length;
-    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length + near.length, low.length);
+    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length + near.length, low.length, fades.length);
 
     /* 颜色本身是不是超载了？这跟色觉障碍无关，是更上游的问题：
        类别多到一定程度，谁都记不住颜色对应哪一类。放在最前面，
@@ -258,14 +254,15 @@
       listEl.appendChild(over);
     }
 
-    addNear(near);
-
     /* 每处问题：图上标一处 + 清单里一条 */
     paintChart(state);
     result.findings.forEach(function (f, i) {
       listEl.appendChild(findingRow(f, i + 1));
     });
+    addFades(fades);
+    addNear(near);
     addMaybe(maybe);
+    addEveryone(result.everyone);
     addSoft(soft);
     addLow(low);
     addStrictNote(result);
@@ -280,35 +277,8 @@
      The checker's old per-pair suggestion moved one colour of one pair and never looked at the others; on the
      120 test charts 43% of those suggestions made a new clash. The repair changes the colours together, then
      the repaired image is checked again with the same checker so the page can say what is left. */
-  var REP = TTERepair.make(CVD, CVDAnalyse.CONFIG);
   function r8(c) { return [Math.max(0, Math.min(255, Math.round(c[0]))), Math.max(0, Math.min(255, Math.round(c[1]))), Math.max(0, Math.min(255, Math.round(c[2])))]; }
 
-  /* the heads-up tier: pairs that only lightness keeps apart (outside the audited rule), at most three, same definition as the story */
-  /* Pairs whose hue merges and that only lightness keeps apart (outside the audited rule). Two kinds:
-     near  the shade step is narrow (under NEAR_DL, where the rule flags under 18) AND both colours are drawn as small marks: shown with the main results;
-     soft  the rest, at most three, as before. NEAR_DL is our own cut-off, not validated against readers. */
-  var NEAR_DL = 24;
-  function softOf(state) {
-    var result = state.result, img = { data: state.imageData.data, width: state.w, height: state.h };
-    var cs = result.colours.filter(function (c) {
-      var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
-      return Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18 && c.share >= 0.0006;
-    });
-    var hard = {}; (result.allFindings || result.findings).forEach(function (f) { hard[[f.hexA, f.hexB].sort().join('|')] = 1; });
-    var all = REP.softPairs(cs.map(function (c) { return c.rgb; }))
-      .filter(function (q) { return !hard[[cs[q.i].hex, cs[q.j].hex].sort().join('|')]; })
-      .sort(function (a, b) { return a.light - b.light; });
-    var cache = {};
-    function small(c) { return c.hex in cache ? cache[c.hex] : (cache[c.hex] = TTEClash.smallMarks(img, c.rgb)); }
-    function real(c) { var n = 0, d = img.data, i; for (i = 0; i < d.length; i += 4) if (Math.abs(d[i] - c.rgb[0]) <= 12 && Math.abs(d[i + 1] - c.rgb[1]) <= 12 && Math.abs(d[i + 2] - c.rgb[2]) <= 12) n++; return n >= 150; }
-    var near = [], soft = [];
-    all.forEach(function (q) {
-      var item = { a: cs[q.i].hex, b: cs[q.j].hex, types: q.types, dl: q.light };
-      if (q.light >= 18 && q.light < NEAR_DL && near.length < 4 && real(cs[q.i]) && real(cs[q.j]) && small(cs[q.i]) && small(cs[q.j])) near.push(item);
-      else if (soft.length < 3) soft.push(item);
-    });
-    return { near: near, soft: soft };
-  }
   function addNear(near) {
     if (!near.length) return;
     var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.near.head'); listEl.appendChild(h);
@@ -317,42 +287,55 @@
     listEl.appendChild(ul);
   }
   /* one plain sentence per chart, above the details */
-  function renderVerdict(result, maybe, near) {
+  function renderVerdict(result) {
     var el = document.getElementById('anVerdict'); if (!el) return;
-    var n = result.findings.length, kind, tt, ss;
-    if (!n && result.categoricalCount <= 1) { kind = 'one'; tt = t('vd.one.t'); ss = t('vd.one.s'); }
-    else if (n) { kind = 'need'; tt = n === 1 ? t('vd.need.t1') : fill(t('vd.need.t'), { n: n }); ss = t('vd.need.s'); }
+    var n = result.findings.length, maybe = result.borderline, near = result.near, fades = result.fades, kind, tt, ss;
+    if (n) { kind = 'need'; tt = n === 1 ? t('vd.need.t1') : fill(t('vd.need.t'), { n: n }); ss = t('vd.need.s'); }
+    else if (fades.length) { kind = 'maybe'; tt = t('vd.fade.t'); ss = t('vd.fade.s'); }
     else if (maybe.length) { kind = 'maybe'; tt = fill(t('vd.maybe.t'), { n: maybe.length }); ss = t('vd.maybe.s'); }
+    else if (near.length) { kind = 'maybe'; tt = t('vd.near.t'); ss = ''; }
+    else if (result.dataColours <= 1) { kind = 'one'; tt = t('vd.one.t'); ss = t('vd.one.s'); }
     else { kind = 'none'; tt = t('vd.none.t'); ss = t('vd.none.s'); }
-    if (near.length) {
-      var more = near.length === 1 ? t('vd.near.one') : fill(t('vd.near'), { n: near.length });
-      if (kind === 'none' || kind === 'one') { kind = 'maybe'; tt = t('vd.near.t'); ss = more; } else ss += ' ' + more;
-    }
+    if (n && fades.length) ss += ' ' + (fades.length === 1 ? t('vd.also.fade.one') : fill(t('vd.also.fade'), { n: fades.length }));
+    if (near.length) ss += (ss ? ' ' : '') + (near.length === 1 ? t('vd.near.one') : fill(t('vd.near'), { n: near.length }));
+    if (result.everyone.length) ss += ' ' + (result.everyone.length === 1 ? t('vd.all.one') : fill(t('vd.all'), { n: result.everyone.length }));
     el.className = 'an-verdict is-' + kind;
     el.innerHTML = '<b>' + TTEUI.esc(tt) + '</b><span>' + TTEUI.esc(ss) + '</span>';
+  }
+
+  /* marks whose colour becomes near-identical to the background */
+  function addFades(list) {
+    if (!list.length) return;
+    var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.fade.head'); listEl.appendChild(h);
+    var ul = document.createElement('ul'); ul.className = 'ct-pairs';
+    ul.innerHTML = list.map(function (f) { return TTEUI.pairRow({ a: f.hexA, b: f.hexB, i: null, j: null, severity: 'fade', types: f.types }); }).join('');
+    listEl.appendChild(ul);
   }
 
   /* marks that nearly vanish against the background: WCAG 1.4.11 asks for 3:1 for the parts of a graphic that carry meaning. Background = the most common colour of the image. */
   function relLum(c) { function f(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); } return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }
   function ratio(a, b) { var x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
   function lowContrastOf(state) {
-    var d = state.imageData.data, n = d.length / 4, cnt = {}, best = null, bestN = 0, i, k;
-    for (i = 0; i < n; i += 3) {
-      k = (d[i * 4] >> 4) * 256 + (d[i * 4 + 1] >> 4) * 16 + (d[i * 4 + 2] >> 4);
-      cnt[k] = (cnt[k] || 0) + 1; if (cnt[k] > bestN) { bestN = cnt[k]; best = k; }
-    }
-    if (best == null) return [];
-    var bg = [((best >> 8) & 15) * 17, ((best >> 4) & 15) * 17, (best & 15) * 17];
-    return state.result.colours.filter(function (c) {
-      var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
-      return Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18 && c.share >= 0.0006 && ratio(c.rgb, bg) < 3;
-    }).slice(0, 3).map(function (c) { return { a: c.hex, b: CVDAnalyse.rgb2hex(bg), ratio: ratio(c.rgb, bg).toFixed(1) }; });
+    var result = state.result;
+    if (!result.background) return [];
+    var bg = CVD.hex2rgb(result.background), faded = {};
+    result.fades.forEach(function (f) { faded[f.hexA] = 1; });
+    return result.colours.filter(function (c) { return c.data && !faded[c.hex] && c.share >= 0.0006 && ratio(c.rgb, bg) < 3; })
+      .slice(0, 3).map(function (c) { return { a: c.hex, b: result.background, ratio: ratio(c.rgb, bg).toFixed(1) }; });
   }
   function addLow(low) {
     if (!low.length) return;
     var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.low.head'); listEl.appendChild(h);
     var ul = document.createElement('ul'); ul.className = 'ct-pairs';
     ul.innerHTML = low.map(function (q) { return TTEUI.pairRow({ a: q.a, b: q.b, i: null, j: null, severity: 'low', types: [], ratio: q.ratio }); }).join('');
+    listEl.appendChild(ul);
+  }
+  /* pairs that are already close in typical vision: not a colour-vision problem, but hard for every reader, so say it */
+  function addEveryone(list) {
+    if (!list || !list.length) return;
+    var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.all.head'); listEl.appendChild(h);
+    var ul = document.createElement('ul'); ul.className = 'ct-pairs';
+    ul.innerHTML = list.map(function (f) { return TTEUI.pairRow({ a: f.hexA, b: f.hexB, i: null, j: null, severity: 'all', types: [], d: f.origDE00.toFixed(1) }); }).join('');
     listEl.appendChild(ul);
   }
   /* the closer-call tier: flagged by the checker, real chart colours, but only one of the two simulations (or a slightly larger difference) says they merge */
@@ -389,19 +372,19 @@
 
     setTimeout(function () {
       if (!document.body.contains(box)) return;
-      var cols = state.result.colours, inF = {}, idx = [];
-      (state.result.allFindings || state.result.findings).forEach(function (f) { inF[f.hexA] = 1; inF[f.hexB] = 1; });
+      var cols = state.result.colours, inF = {}, idx = [], fixed = [];
+      state.result.findings.concat(state.result.fades).forEach(function (f) { inF[f.hexA] = 1; inF[f.hexB] = 1; });
       cols.forEach(function (c, i) {
-        var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
-        if (inF[c.hex] || Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18) idx.push(i);
+        if (c.isBg) { fixed.push(idx.length); idx.push(i); }        /* the background stays as it is */
+        else if (c.data || inF[c.hex]) idx.push(i);
       });
-      var rep = REP.repair(idx.map(function (i) { return cols[i].rgb; }));
+      var rep = REP.repair(idx.map(function (i) { return cols[i].rgb; }), { fixed: fixed });
       if (rep.stage <= 0 || rep.remaining > 0) {
         box.innerHTML = head + '<p class="ct-repair-p">' + TTEUI.esc(t('an.repair.none')) + '</p>';
         return;
       }
       var how = t('ct.repair.how' + (rep.stage >= 1 && rep.stage <= 3 ? rep.stage : 1)), list = [];
-      var h = head + '<p class="ct-repair-p">' + TTEUI.esc(fill(t('ct.repair.p'), { n: rep.moved.length, m: idx.length, how: how })) + '</p><div class="ct-repair-sw">';
+      var h = head + '<p class="ct-repair-p">' + TTEUI.esc(fill(t('ct.repair.p'), { n: rep.moved.length, m: idx.length - fixed.length, how: how })) + '</p><div class="ct-repair-sw">';
       rep.moved.forEach(function (k) {
         var o = cols[idx[k]].hex, n = CVDAnalyse.rgb2hex(r8(rep.colours[k]));
         list.push(o + ' -> ' + n);
@@ -458,19 +441,20 @@
     btn.textContent = t('an.copy');
     btn.addEventListener('click', function () {
       var lines = ['Colour-accessibility findings from an automated check of a design image.',
-                   'Measured in CIELAB; "hue difference" is distance on the a*b* plane.', ''];
+                   'Pairs below come out near-identical under two colour-vision simulations (CIEDE2000, under 10 counts).', ''];
       if (result.colourOverloaded) {
         lines.push('- ' + result.categoricalCount + ' colours are carrying category information.');
       }
+      function named(h) { return h + ' (' + TTEUI.colourName(h) + ')'; }
       result.findings.forEach(function (f, i) {
-        lines.push((i + 1) + '. ' + f.hexA + ' against ' + f.hexB +
-          ' — affects ' + f.types.join(', ') +
-          '; hue difference ' + f.origChroma.toFixed(0) + ' -> ' + f.simChroma.toFixed(0) +
-          ', lightness left ' + f.simLight.toFixed(0) +
-          '; regions read as ' + f.shape +
-          (f.fix ? '; a lightness-only fix exists (' + f.hexB + ' -> ' + f.fix.hex + ')'
-                 : '; no lightness-only fix'));
+        lines.push((i + 1) + '. ' + named(f.hexA) + ' against ' + named(f.hexB) +
+          ', affects ' + f.types.join(', ') +
+          '; difference ' + f.d.b.toFixed(1) + ' and ' + f.d.m.toFixed(1) +
+          '; marks read as ' + (f.markShape || f.shape) +
+          (f.fix ? '; a lightness-only change that creates no new clash: ' + f.fix.from + ' -> ' + f.fix.hex
+                 : '; no safe one-colour change'));
       });
+      result.fades.forEach(function (f) { lines.push('- ' + named(f.hexA) + ' becomes near-identical to the background ' + named(f.hexB) + ' for ' + f.types.join(', ')); });
       lines.push('', 'What is this image trying to communicate, and which of these actually',
                  'matter for reading it? Suggest fixes that encode the information rather',
                  'than re-encoding the colour.');
@@ -679,7 +663,7 @@
 
     var title = document.createElement('span');
     title.className = 'an-row-title';
-    title.textContent = fill(t('an.row.title'), { a: label(f.hexA, f.paletteA), b: label(f.hexB, f.paletteB) });
+    title.textContent = fill(t('an.row.title'), { a: label(f.hexA, f.paletteA) + ' ' + TTEUI.colourName(f.hexA), b: label(f.hexB, f.paletteB) + ' ' + TTEUI.colourName(f.hexB) });
     head.appendChild(title);
 
     var sev = document.createElement('span');
@@ -739,18 +723,15 @@
 
     var detail = document.createElement('p');
     detail.className = 'an-row-detail';
-    detail.textContent = fill(t('an.row.detail.' + f.severity), {
-      orig: f.origChroma.toFixed(0),
-      sim: f.simChroma.toFixed(0),
-      light: f.simLight.toFixed(0)
-    });
+    detail.textContent = fill(t('an.row.detail'), { types: f.types.map(function (x) { return t('ct.' + x); }).join(' / '), b: f.d.b.toFixed(1), m: f.d.m.toFixed(1), o: f.orig00.toFixed(0) }) +
+      (f.muted ? ' ' + t('an.row.muted') : f.second ? ' ' + t('an.row.second') : '');
     row.appendChild(detail);
 
-    /* 改色建议 —— 只有真能拉开明度时才给 */
+    /* 改色建议 —— only a change that separates the pair and creates no new clash */
     var fix = document.createElement('div');
     fix.className = 'an-row-fix';
     if (f.fix) {
-      fix.appendChild(swatch(f.hexB, 'is-from'));
+      fix.appendChild(swatch(f.fix.from, 'is-from'));
       var arrow = document.createElement('span');
       arrow.className = 'an-arrow';
       arrow.textContent = '→';
@@ -758,7 +739,7 @@
       fix.appendChild(swatch(f.fix.hex));
       var txt = document.createElement('span');
       txt.className = 'an-fix-text';
-      txt.textContent = fill(t('an.row.fix'), { b: f.hexB, new: f.fix.hex });
+      txt.textContent = fill(t('an.row.fix'), { b: f.fix.from, new: f.fix.hex });
       var gain = document.createElement('em');
       gain.textContent = fill(t('an.row.fix.gain'), { light: f.fix.simLight.toFixed(0) });
       txt.appendChild(gain);

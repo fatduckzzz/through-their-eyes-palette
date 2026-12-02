@@ -15,10 +15,13 @@
      SOFT   a pair that relied on colour has its hue collapse for some type (simulated a*b* gap under 18) and only lightness
             separates it, by less than 32 (the story's "kept apart by lightness alone" tier, outside the audited rule)
    Cost is lexicographic: hard clashes, then soft clashes, then the size of the change.  Deterministic (seeded restarts).
+   v3: the strict criteria of clash.js count too, for any pair, greys included: near-identical under two simulation models is a hard clash,
+   merely close under both is a soft one,
+   and colours named in opts.fixed (the chart's background) are constraints that never move.
    ES5, no DOM, so it can be ported to the browser. */
 var TTERepair = (function () {
   'use strict';
-  function make(CVD, C) {
+  function make(CVD, C, Clash) {
     var TYPES = ['protan', 'deutan', 'tritan'];
     var SOFT_CHROMA = 18, SOFT_LIGHT = 32, GATE_MARGIN = 6, SHRINK = 5, SHRINK_CAP = 30;
     var cache = {}, cacheN = 0;
@@ -28,6 +31,7 @@ var TTERepair = (function () {
         cacheN++;
         v = { rgb: rgb, lab: CVD.rgb2lab(rgb[0], rgb[1], rgb[2]), sim: [] };
         for (var i = 0; i < 3; i++) { var s = CVD.simulate(rgb, TYPES[i]); v.sim.push(CVD.rgb2lab(s[0], s[1], s[2])); }
+        if (Clash) v.two = Clash.labsOf(CVD, rgb);
         cache[key] = v;
       }
       return v;
@@ -67,7 +71,9 @@ var TTERepair = (function () {
       if (o.cd0 > C.ORIGINAL_CHROMA_MIN && cd < Math.min(o.cd0 - 1, C.ORIGINAL_CHROMA_MIN + GATE_MARGIN)) return 2;   // do not dodge the rule's gate
       var hard = flaggedI(ia, ib);
       if (hard.length) return 2;
-      return softI(ia, ib, hard).length ? 1 : 0;
+      var two = Clash ? Clash.judgeLabs(ia.two, ib.two).tier : null;
+      if (two === 'confirmed') return 2;
+      return two === 'close' || softI(ia, ib, hard).length ? 1 : 0;
     }
     function origStats(infos) {
       var P = [];
@@ -142,7 +148,9 @@ var TTERepair = (function () {
       if (before.h === 0) return { colours: colours, moved: [], stage: 0, remaining: 0, soft: before.s, softBefore: before.s, shifts: [] };
       var inPair = {};
       for (var i = 0; i < n; i++) for (var j = i + 1; j < n; j++) if (flagOf(origI[i], origI[j], P[i][j])) { inPair[i] = 1; inPair[j] = 1; }
-      var movable = Object.keys(inPair).map(Number), best = null, stage;
+      var fixed = opts.fixed || [];
+      var movable = Object.keys(inPair).map(Number).filter(function (k) { return fixed.indexOf(k) < 0; }), best = null, stage;
+      if (!movable.length) return { colours: colours, moved: [], stage: -1, remaining: before.h, soft: before.s, softBefore: before.s, shifts: [] };
       for (stage = 1; stage <= maxStage; stage++) {
         var r = runStage(origI, P, movable, stage, restarts);
         if (!best || r.h < best.r.h || (r.h === best.r.h && r.s < best.r.s)) best = { r: r, stage: stage };

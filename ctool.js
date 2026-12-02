@@ -43,7 +43,7 @@
     /* ---------- repair: change the whole palette at once ----------
        The old per-pair suggestion moved one colour of one pair and never looked at the rest; on 120 test charts
        43% of such suggestions created a new clash. repair.js changes the colours of the whole palette together. */
-    var REP=TTERepair.make(CVD,CVDAnalyse.CONFIG), repTimer=null;
+    var REP=TTERepair.make(CVD,CVDAnalyse.CONFIG,TTEClash), repTimer=null;
     function clamp8(v){ return Math.max(0,Math.min(255,Math.round(v))); }
     function paletteRepair(){
       var r=REP.repair(palette.map(hex2rgb));
@@ -53,8 +53,8 @@
     function howText(stage){ return t('ct.repair.how'+(stage>=1&&stage<=3?stage:1)); }
 
     /* the heads-up tier: pairs that only lightness keeps apart (outside the audited rule, same definition as the story) */
-    function softList(F){
-      var hard={}; F.forEach(function(v){ hard[v.i+','+v.j]=1; });
+    function softList(R){
+      var hard={}; R.findings.concat(R.maybe,R.close).forEach(function(v){ hard[v.i+','+v.j]=1; });
       return REP.softPairs(palette.map(hex2rgb)).filter(function(p){ return !hard[p.i+','+p.j]; })
         .sort(function(p,q){ return p.light-q.light; });
     }
@@ -68,11 +68,11 @@
       el.setAttribute('role','status');
       el.setAttribute('aria-live','polite');
       el.setAttribute('aria-label',t('ct.a11y.results'));
-      var F=TTEPairs.analyse(palette).findings, soft=softList(F);
+      var R=TTEPairs.analyse(palette), F=R.findings, soft=softList(R);
       var common=F.filter(function(v){return !v.rareTypeOnly;});
       var rare=F.filter(function(v){return v.rareTypeOnly;});
 
-      if(F.length===0 && soft.length===0){
+      if(!F.length && !R.maybe.length && !R.close.length && !soft.length){
         var ok=document.createElement('div'); ok.className='ct-check-ok';
         ok.textContent=t('ct.check.ok');
         el.appendChild(ok);
@@ -80,7 +80,7 @@
       }
 
       var head=document.createElement('div'); head.className='ct-found';
-      head.innerHTML=TTEUI.summaryHtml(F.length, F.filter(function(v){return v.severity==='high';}).length, soft.length);
+      head.innerHTML=TTEUI.summaryHtml(F.length, F.filter(function(v){return v.severity==='high';}).length, soft.length, R.maybe.length, 0, 0);
       el.appendChild(head);
       if(activeRef){
         var refnote=document.createElement('div'); refnote.className='ct-check-refnote';
@@ -88,12 +88,17 @@
         el.appendChild(refnote);
       }
 
-      function list(items){
+      function list(items,severity){
         var ul=document.createElement('ul'); ul.className='ct-pairs';
         ul.innerHTML=items.map(function(v){
-          return TTEUI.pairRow({a:palette[v.i],b:palette[v.j],i:v.i,j:v.j,severity:v.severity||'soft',types:v.types,de:v.simDE});
+          return TTEUI.pairRow({a:palette[v.i],b:palette[v.j],i:v.i,j:v.j,severity:severity||v.severity,types:v.types||[],d:v.orig!=null?v.orig.toFixed(1):null});
         }).join('');
         return ul;
+      }
+      function group(title,items,severity){
+        if(!items.length) return;
+        var h=document.createElement('div'); h.className='ct-check-subhead'; h.textContent=title;
+        el.appendChild(h); el.appendChild(list(items,severity));
       }
 
       if(F.length){
@@ -106,19 +111,11 @@
         } else el.appendChild(list(common));
 
         /* 只在蓝黄色盲下才塌的对(约万分之一)：单独一组，放后面。 */
-        if(rare.length){
-          var rh=document.createElement('div'); rh.className='ct-check-subhead';
-          rh.textContent=fill(t('ct.check.tritanhead'),{n:rare.length});
-          el.appendChild(rh);
-          el.appendChild(list(rare));
-        }
+        group(fill(t('ct.check.tritanhead'),{n:rare.length}),rare);
       }
-      if(soft.length){
-        var sh=document.createElement('div'); sh.className='ct-check-subhead';
-        sh.textContent=t('ct.soft.head');
-        el.appendChild(sh);
-        el.appendChild(list(soft.map(function(p){ return {i:p.i,j:p.j,types:p.types,severity:'soft'}; })));
-      }
+      group(t('ct.maybe.head'),R.maybe,'maybe');
+      group(t('ct.all.head'),R.close,'all');
+      group(t('ct.soft.head'),soft,'soft');
 
       if(F.length){
         var box=document.createElement('div'); box.className='ct-repair';
@@ -338,20 +335,21 @@
       lines.push('');
       lines.push('Palette: '+palette.map(function(h){return h.toUpperCase();}).join(', '));
       lines.push('');
-      var F=TTEPairs.analyse(palette).findings;
-      if(F.length===0){
-        lines.push(t('ct.check.ok'));
-      } else {
+      var R=TTEPairs.analyse(palette), F=R.findings;
+      function who(v){ return '#'+(v.i+1)+' and #'+(v.j+1)+' ('+palette[v.i].toUpperCase()+' '+TTEUI.colourName(palette[v.i])+' / '+palette[v.j].toUpperCase()+' '+TTEUI.colourName(palette[v.j])+')'; }
+      function types(v){ return v.types.map(function(x){return t('ct.'+x);}).join(' / '); }
+      if(!F.length && !R.maybe.length) lines.push(t('ct.check.ok'));
+      else {
         if(activeRef){ lines.push(fill(t('ct.check.refnote'),{name:activeRef})); lines.push(''); }
         var xcommon=F.filter(function(v){return !v.rareTypeOnly;});
         var xrare=F.filter(function(v){return v.rareTypeOnly;});
-        if(xcommon.length===0) lines.push(t('ct.check.okcommon'));
+        if(F.length && !xcommon.length) lines.push(t('ct.check.okcommon'));
         function reportRow(v){
-          lines.push('- #'+(v.i+1)+' and #'+(v.j+1)+' ('+palette[v.i].toUpperCase()+' / '+palette[v.j].toUpperCase()+'): '+
-            v.types.map(function(x){return t('ct.'+x);}).join(' / ')+', '+t(v.severity==='high'?'sev.high':'sev.moderate')+' (\u0394E \u2248 '+v.simDE.toFixed(1)+')');
+          lines.push('- '+who(v)+': '+types(v)+', '+t(v.severity==='high'?'sev.high':'sev.moderate')+' (CIEDE2000 '+v.d.b.toFixed(1)+' and '+v.d.m.toFixed(1)+' in two simulations)');
         }
         xcommon.forEach(reportRow);
         if(xrare.length){ lines.push(''); lines.push(fill(t('ct.check.tritanhead'),{n:xrare.length})); xrare.forEach(reportRow); }
+        if(R.maybe.length){ lines.push(''); lines.push(t('ct.maybe.head')); R.maybe.forEach(function(v){ lines.push('- '+who(v)+': '+types(v)); }); }
         var rep=paletteRepair();
         lines.push('');
         if(rep.stage>0 && rep.remaining===0){
@@ -360,6 +358,7 @@
           lines.push('  '+t('ct.repair.caveat'));
         } else lines.push(t('ct.repair.none'));
       }
+      if(R.close.length){ lines.push(''); lines.push(t('ct.all.head')); R.close.forEach(function(v){ lines.push('- '+who(v)); }); }
       var blob=new Blob([lines.join('\n')], {type:'text/plain'});
       var url=URL.createObjectURL(blob);
       var a=document.createElement('a'); a.href=url; a.download='cvd-accessibility-report.txt';
@@ -370,70 +369,6 @@
     if(exportBtn) exportBtn.addEventListener('click', function(){
       exportReport();
       if(window.TTE) TTE.set('ctoolExported', true);
-    });
-
-    /* ---------- upload-your-own-image simulator (client-side only, nothing leaves the browser) ---------- */
-    var IMG_MAXDIM=480;
-    /* 逐像素模拟也走 cvd.js。这里原本是站上第三份模拟实现——配色表
-       一份、这个四宫格一份、图片检查再一份，四宫格和色块用的矩阵还
-       不一样，于是同一张图"配色表里的色块"和"四宫格里的同一块颜色"
-       会显示成两个颜色。 */
-    function simulatePixel(r,g,b,type){ return CVD.simulate([r,g,b],type); }
-    function simulateImageData(srcData){
-      var out={};
-      ['protan','deutan','tritan'].forEach(function(tp){
-        var d=new ImageData(srcData.width, srcData.height);
-        d.data.set(srcData.data);
-        for(var i=0;i<d.data.length;i+=4){
-          var rgb=simulatePixel(d.data[i], d.data[i+1], d.data[i+2], tp);
-          d.data[i]=rgb[0]; d.data[i+1]=rgb[1]; d.data[i+2]=rgb[2];
-        }
-        out[tp]=d;
-      });
-      return out;
-    }
-    function renderImgGrid(srcData, sims, w, h){
-      var grid=document.getElementById('ctImgGrid'); if(!grid) return;
-      grid.innerHTML=''; grid.hidden=false;
-      [
-        {key:'true', ik:'ct.true', data:srcData},
-        {key:'protan', ik:'ct.protan', data:sims.protan},
-        {key:'deutan', ik:'ct.deutan', data:sims.deutan},
-        {key:'tritan', ik:'ct.tritan', data:sims.tritan}
-      ].forEach(function(p){
-        var panel=document.createElement('div'); panel.className='ct-img-panel';
-        var cv=document.createElement('canvas'); cv.width=w; cv.height=h;
-        cv.getContext('2d').putImageData(p.data,0,0);
-        var lbl=document.createElement('div'); lbl.className='ct-img-panel-lbl';
-        var name=document.createElement('span'); name.setAttribute('data-i',p.ik); name.textContent=t(p.ik);
-        var dl=document.createElement('a'); dl.className='ct-img-dl'; dl.setAttribute('data-i','ct.img.download'); dl.textContent=t('ct.img.download');
-        dl.href=cv.toDataURL('image/png'); dl.download='cvd-'+p.key+'.png';
-        lbl.appendChild(name); lbl.appendChild(dl);
-        panel.appendChild(cv); panel.appendChild(lbl);
-        grid.appendChild(panel);
-      });
-    }
-    function loadImageFile(file){
-      var reader=new FileReader();
-      reader.onload=function(e){
-        var img=new Image();
-        img.onload=function(){
-          var scale=Math.min(1, IMG_MAXDIM/Math.max(img.naturalWidth,img.naturalHeight));
-          var w=Math.max(1,Math.round(img.naturalWidth*scale)), h=Math.max(1,Math.round(img.naturalHeight*scale));
-          var srcCanvas=document.createElement('canvas'); srcCanvas.width=w; srcCanvas.height=h;
-          var sctx=srcCanvas.getContext('2d'); sctx.drawImage(img,0,0,w,h);
-          var srcData=sctx.getImageData(0,0,w,h);
-          var sims=simulateImageData(srcData);
-          renderImgGrid(srcData, sims, w, h);
-        };
-        img.src=e.target.result;
-      };
-      reader.readAsDataURL(file);
-    }
-    var imgInput=document.getElementById('ctImgInput');
-    if(imgInput) imgInput.addEventListener('change', function(e){
-      var f=e.target.files && e.target.files[0];
-      if(f){ loadImageFile(f); if(window.TTE) TTE.set('imgAnalysed', true); }
     });
 
     render();

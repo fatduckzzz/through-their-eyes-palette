@@ -1,7 +1,7 @@
-/* pairs.js: the pair rule, applied to exact colours (no image involved).
-   It is the rule from analyse.js (the one frozen before the random audit), written out for a list of
-   known colours, with every threshold read from CVDAnalyse.CONFIG so there is one set of numbers.
-   Used by the palette studio and by the standalone palette table. ES5, depends on cvd.js and analyse.js. */
+/* pairs.js: the pair rules applied to exact colours (no image involved).
+   judge() is the first rule of analyse.js (the one frozen before the random audit), written out for a list of known colours, with every
+   threshold read from CVDAnalyse.CONFIG. analyse() sorts every pair into the same tiers as the chart check, using the strict criteria of clash.js.
+   Used by the palette tab. ES5, depends on cvd.js, analyse.js and clash.js. */
 var TTEPairs = (function () {
   'use strict';
   var C = CVDAnalyse.CONFIG, TYPES = ['protan', 'deutan', 'tritan'];
@@ -37,19 +37,29 @@ var TTEPairs = (function () {
     };
   }
 
-  /* every pair of a list of hex colours.
-     findings: pairs that lose their difference for at least one type (worst first)
+  /* every pair of a list of hex colours, in the same tiers as the chart check (check.js):
+     findings: near-identical for at least one type under two simulation models, though clearly different in typical vision (worst first)
+     maybe:    flagged by the first rule but not confirmed, or close under both models
      close:    pairs already too similar for everybody (nothing for colour vision to take away) */
   function analyse(hexes) {
-    var rgb = hexes.map(hex2rgb), labs = rgb.map(function (c) { return CVD.rgb2lab(c[0], c[1], c[2]); });
-    var findings = [], close = [];
+    var rgb = hexes.map(hex2rgb), labs = rgb.map(function (c) { return TTEClash.labsOf(CVD, c); });
+    var findings = [], maybe = [], close = [];
+    function chroma(l) { return Math.sqrt(l[1] * l[1] + l[2] * l[2]); }
     for (var i = 0; i < rgb.length; i++) for (var j = i + 1; j < rgb.length; j++) {
-      var v = judge(rgb[i], rgb[j]);
-      if (v) { v.i = i; v.j = j; v.a = hex(rgb[i]); v.b = hex(rgb[j]); findings.push(v); }
-      else if (CVD.deltaE(labs[i], labs[j]) < C.MIN_SEP) close.push([i, j]);
+      var x = TTEClash.judgeLabs(labs[i], labs[j]), first = judge(rgb[i], rgb[j]);
+      var p = { i: i, j: j, a: hex(rgb[i]), b: hex(rgb[j]), orig: x.orig };
+      if (x.tier === 'confirmed') {
+        p.types = x.types; p.d = x.d; p.severity = first ? first.severity : (x.d.b < 7 && x.d.m < 7 ? 'high' : 'moderate');
+        p.rareTypeOnly = x.types.length === 1 && x.types[0] === 'tritan';
+        findings.push(p);
+      } else if (first && (x.types.length || x.tier === 'close' || !TTEClash.obvious(labs[i], labs[j], first.types))) {
+        p.types = x.closeTypes.length ? x.closeTypes : first.types; maybe.push(p);
+      } else if (x.tier === 'close') { p.types = x.closeTypes; maybe.push(p); }
+      else if (x.tier === 'everyone' && (chroma(labs[i].lab) > 18 || chroma(labs[j].lab) > 18)) close.push(p);
     }
-    findings.sort(function (p, q) { if (p.severity !== q.severity) return p.severity === 'high' ? -1 : 1; return p.simDE - q.simDE; });
-    return { findings: findings, close: close };
+    findings.sort(function (p, q) { if (p.severity !== q.severity) return p.severity === 'high' ? -1 : 1; return (p.d.b + p.d.m) - (q.d.b + q.d.m); });
+    close.sort(function (p, q) { return p.orig - q.orig; });
+    return { findings: findings, maybe: maybe, close: close };
   }
 
   return { judge: judge, analyse: analyse, hex2rgb: hex2rgb };

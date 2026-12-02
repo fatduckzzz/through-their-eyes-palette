@@ -19,6 +19,7 @@ var TTEClash = (function () {
     deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
     tritan: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]]
   };
+  var TYPES = ['protan', 'deutan', 'tritan'];
   var CRIT = { CONF_DE: 10, CONF_DL: 10, ORIG_DE: 20, OBV: 12, TOL: 12, FLAT_MIN: 60, THIN_TOTAL: 300, BLEND_DIST: 10, BAND_TOP: 0.15, BAND_BOTTOM: 0.08, BAND_SHARE: 0.8, BAND_WIDTH: 0.25, BAND_EDGE: 0.01 };
 
   function hex2rgb(h) { var v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
@@ -175,6 +176,40 @@ var TTEClash = (function () {
     return all > 0 && small / all >= 0.5;
   }
 
+  /* The strict criteria applied to two exact colours, over all three types (no image needed).
+       types       types for which the two are near-identical under both simulations (CIEDE2000 and lightness difference both < 10)
+       closeTypes  the same with 12
+       orig        CIEDE2000 in typical vision
+       tier        'confirmed' (types, and orig >= 20), 'close' (closeTypes, and orig >= 15), 'everyone' (orig < 10), or null */
+  function labsOf(CVD, rgb) {
+    var l = function (c) { return CVD.rgb2lab(c[0], c[1], c[2]); };
+    return { rgb: rgb, lab: l(rgb), b: TYPES.map(function (t) { return l(CVD.simulate(rgb, t)); }), m: TYPES.map(function (t) { return l(machado(rgb, t, 1)); }) };
+  }
+  function judgeLabs(A, B) {
+    var types = [], closeTypes = [], per = [], i, bl, ml, bd, md;
+    for (i = 0; i < 3; i++) {
+      bl = Math.abs(A.b[i][0] - B.b[i][0]); ml = Math.abs(A.m[i][0] - B.m[i][0]);
+      if (bl >= EV.CLOSE || ml >= EV.CLOSE) continue;            // a visible shade step is left; skip the longer distance formula
+      bd = de2000(A.b[i], B.b[i]); if (bd >= EV.CLOSE) continue;
+      md = de2000(A.m[i], B.m[i]); if (md >= EV.CLOSE) continue;
+      closeTypes.push(TYPES[i]);
+      if (bd < CRIT.CONF_DE && md < CRIT.CONF_DE && bl < CRIT.CONF_DL && ml < CRIT.CONF_DL) { types.push(TYPES[i]); per.push({ t: TYPES[i], b: bd, m: md }); }
+    }
+    var orig = de2000(A.lab, B.lab);
+    var tier = orig < EV.ALL ? 'everyone' : types.length && orig >= CRIT.ORIG_DE ? 'confirmed' : closeTypes.length && orig >= EV.ORIG_MIN ? 'close' : null;
+    var worst = per.reduce(function (m, x) { return !m || x.b + x.m < m.b + m.m ? x : m; }, null);
+    return { tier: tier, types: types, closeTypes: closeTypes, orig: orig, d: worst ? { b: worst.b, m: worst.m, type: worst.t } : null };
+  }
+  function judge(CVD, a, b) { return judgeLabs(labsOf(CVD, a), labsOf(CVD, b)); }
+  /* a visible shade step is left under both simulations for every one of the given types */
+  function obvious(A, B, types) {
+    return types.every(function (t) {
+      var i = TYPES.indexOf(t);
+      return (Math.abs(A.b[i][0] - B.b[i][0]) >= CRIT.OBV || de2000(A.b[i], B.b[i]) >= CRIT.OBV) &&
+             (Math.abs(A.m[i][0] - B.m[i][0]) >= CRIT.OBV || de2000(A.m[i], B.m[i]) >= CRIT.OBV);
+    });
+  }
+
   /* CVD is the cvd.js module (rgb2lab, simulate). img = {data, width, height} at the analysis size. res = CVDAnalyse.run(...) result.
      Returns one record per finding, in the order of res.findings. */
   function verify(CVD, img, res) {
@@ -225,6 +260,59 @@ var TTEClash = (function () {
     return res;
   }
 
-  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, markShape: markShape, smallMarks: smallMarks, CRIT: CRIT };
+  /* The second pass. The checker's first rule measures with CIE76 and an a*b* gate, which overstate differences between saturated blues and violets:
+     a violet and a magenta that turn into the same blue under protanopia pass it. So every OTHER pair of the chart's colours goes through the strict
+     check as well (CIEDE2000, two models):
+       confirmed  same criteria as for flagged pairs; added to res.findings, marked second = true
+       closer     real colours, 15 or more apart in typical vision, and under 12 (distance and lightness) in both models; added to res.borderline
+       everyone   real colours already under 10 apart in typical vision: hard to tell apart for every reader; listed in res.everyone
+     Must be called with the same CVDAnalyse.CONFIG the first run used; the gates are opened only to obtain a record for every pair, then restored.
+     Not part of the audits, whose numbers come from the first rule. */
+  var EV = { ORIG_MIN: 15, CLOSE: 12, ALL: 10 };
+  function secondPass(CVD, CVDAnalyse, img, imageData, w, h, ref, res) {
+    var C = CVDAnalyse.CONFIG, keys = ['ORIGINAL_CHROMA_MIN', 'SIM_CHROMA_MAX', 'SIM_LIGHT_SAFE', 'SIM_DE_MAX', 'MIN_DE_LOSS'], save = {};
+    keys.forEach(function (k) { save[k] = C[k]; });
+    var full;
+    try {
+      C.ORIGINAL_CHROMA_MIN = -1; C.SIM_CHROMA_MAX = 1e9; C.SIM_LIGHT_SAFE = 1e9; C.SIM_DE_MAX = 1e9; C.MIN_DE_LOSS = -1e9;
+      full = CVDAnalyse.run(imageData, w, h, ref);
+    } finally { keys.forEach(function (k) { C[k] = save[k]; }); }
+    var done = {}; (res.allFindings || res.findings).forEach(function (f) { done[[f.hexA, f.hexB].sort().join('|')] = 1; });
+    var others = full.findings.filter(function (f) { return !done[[f.hexA, f.hexB].sort().join('|')]; });
+    var t = verify(CVD, img, { colours: full.colours, findings: others });
+    var added = [], closer = [], everyone = [];
+    others.forEach(function (f, i) {
+      var x = t[i];
+      if (x.tier === 'artefact') return;
+      f.mildest = x.mildest; f.markShape = x.shape; f.second = true;
+      if (x.origDE < EV.ALL) { f.origDE00 = x.origDE; everyone.push(f); return; }
+      if (x.tier === 'confirmed') {
+        f.tier = 'confirmed'; f.types = x.confirmedTypes; f.d = { b: x.bDE, m: x.mDE };
+        var ty = f.types[0], a = CVD.rgb2lab.apply(null, CVD.simulate(f.a, ty)), b = CVD.rgb2lab.apply(null, CVD.simulate(f.b, ty));
+        f.simLight = Math.abs(a[0] - b[0]); f.simDE = CVD.deltaE(a, b); f.simChroma = Math.sqrt(Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+        f.severity = x.bDE < 7 && x.mDE < 7 ? 'high' : 'moderate';
+        added.push(f);
+        return;
+      }
+      if (x.origDE >= EV.ORIG_MIN && x.bDE < EV.CLOSE && x.mDE < EV.CLOSE && x.bDL < EV.CLOSE && x.mDL < EV.CLOSE) {
+        /* name the types that come that close */
+        f.types = ['protan', 'deutan', 'tritan'].filter(function (ty) {
+          var l = function (c) { return CVD.rgb2lab(c[0], c[1], c[2]); };
+          var bA = l(CVD.simulate(f.a, ty)), bB = l(CVD.simulate(f.b, ty)), mA = l(machado(f.a, ty, 1)), mB = l(machado(f.b, ty, 1));
+          return de2000(bA, bB) < EV.CLOSE && de2000(mA, mB) < EV.CLOSE && Math.abs(bA[0] - bB[0]) < EV.CLOSE && Math.abs(mA[0] - mB[0]) < EV.CLOSE;
+        });
+        if (f.types.length) { f.tier = 'borderline'; closer.push(f); }
+      }
+    });
+    everyone.sort(function (p, q) { return p.origDE00 - q.origDE00; });
+    res.findings = res.findings.concat(added);
+    res.borderline = (res.borderline || []).concat(closer);
+    res.everyone = everyone.slice(0, 4);
+    res.allFindings = (res.allFindings || []).concat(added, closer, everyone);
+    res.secondCount = added.length;
+    return res;
+  }
+
+  return { TYPES: TYPES, verify: verify, applyStrict: applyStrict, secondPass: secondPass, judge: judge, judgeLabs: judgeLabs, obvious: obvious, labsOf: labsOf, support: support, isBlend: isBlend, EV: EV, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, markShape: markShape, smallMarks: smallMarks, CRIT: CRIT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TTEClash;
