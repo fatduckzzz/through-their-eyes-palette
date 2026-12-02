@@ -27,7 +27,7 @@ A switch above the chart shows it as typical vision, protanopia, deuteranopia or
 2. The **first rule** (below) runs on strongly coloured pairs. It is the rule the audits froze.
 3. **Every pair** of colours that mark data is then judged for all three types. Colours with CIELAB chroma above 18 count; muted colours, greys and black count when they fill solid pieces, dots or a curved line.
 4. **Strict criteria** (`clash.js`, pre-registered for the audits): CIEDE2000 and lightness difference both under 10 under Brettel et al. *and* Machado et al. (2009), and at least 20 apart in typical vision.
-5. Filters: header or footer zone, outlines and edge blends of filled areas, compression halos, specks; shades of one line are merged. The filter cut-offs are our own, tuned on the audited charts.
+5. Filters: header or footer zone (and logos there), outlines and edge blends of filled areas, compression halos, coloured fringes of black lettering, specks; shades of one line are merged. The filter cut-offs are our own, tuned on the audited charts.
 
 ## The first rule
 
@@ -51,8 +51,8 @@ All in `chart_audit/v5_full_audit/` (see its README). "Truth" is the strict crit
 - Colour maths: CIEDE2000 test data of Sharma et al., sRGB to CIELAB values, Brettel constants equal to libDaltonLens.
 - 671,061 pairs over the whole screen gamut: the previous version of the chart check missed 51% of the 38,232 truly merging pairs, almost all because muted colours, greys and black were never compared.
 - 264 synthetic charts: merging pairs confirmed 95% (previous version 84%); grey or muted merging pairs 52% (0%); none of 66 clearly distinct pairs confirmed.
-- 480 audited charts: a confirmed pair on 113 of 360 ERS charts and 27 of 120 OWID charts. Some of the pairs it adds involve clip art or photographs, which it cannot tell from marks.
-- The repair cleared every confirmed merge on 148 of 152 audited charts. It is the checker grading its own repair.
+- 480 audited charts: a confirmed pair on 109 of 360 ERS charts and 27 of 120 OWID charts. Some of the pairs it adds involve clip art or photographs, which it cannot tell from marks.
+- The repair cleared every confirmed merge on 145 of 149 audited charts. It is the checker grading its own repair.
 
 ## Limits
 

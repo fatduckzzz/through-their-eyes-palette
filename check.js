@@ -30,6 +30,10 @@ var TTECheck = (function () {
     CURVE_SPAN: 0.2,      // or: one curved line spanning this share of the width
     SOLID: 0.4,           // a colour with this share of its pixels inside solid patches is a fill; below it, it is checked as a thin colour
     ZONE: 0.95,           // a colour with this share of its pixels in the header or footer zone is decoration
+    ZONE_LOGO: 0.6,       // so is one whose solid patches all sit there and which has this share of its pixels there (a logo plus stray edges)
+    INK: 0.75,            // a colour without solid patches that runs along black ink this often is the coloured fringe of lettering
+    INK_MAX: 70,          // (black ink: no channel above this)
+    LIGHT_BG: 180,        // (a light background: every channel above this)
     PANEL: 0.2,           // a colour covering this share of the image is a plot panel, not a mark that others can be an edge of
     EDGE: 0.6,            // a thin colour hugging filled areas this often, and being a shade or mixture of them, is their outline or edge
     HUG: 0.2,             // (the areas counted as hugged: each near this share of its pixels)
@@ -112,6 +116,23 @@ var TTECheck = (function () {
       return colours.reduce(function (m, c) { return !m || c.share > m.share ? c : m; }, null);
     }
 
+    /* share of the pixels of mask that have black ink within two pixels */
+    function alongInk(I, mask) {
+      var W = I.width, H = I.height, d = I.data, seen = 0, hit = 0, i, dx, dy;
+      for (i = 0; i < W * H; i++) {
+        if (!mask[i]) continue;
+        seen++;
+        var x = i % W, y = (i - x) / W, found = false;
+        for (dy = -2; dy <= 2 && !found; dy++) for (dx = -2; dx <= 2; dx++) {
+          if (x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) continue;
+          var p = ((y + dy) * W + x + dx) * 4;
+          if (d[p] <= M.INK_MAX && d[p + 1] <= M.INK_MAX && d[p + 2] <= M.INK_MAX) { found = true; break; }
+        }
+        if (found) hit++;
+      }
+      return seen ? hit / seen : 0;
+    }
+
     /* measurements shared by the tests below, computed once per image and only when needed */
     function sceneOf(I, colours, bg) {
       var W = I.width, H = I.height, n = W * H, d = I.data, tol = Clash.CRIT.TOL, k = colours.length;
@@ -175,10 +196,17 @@ var TTECheck = (function () {
     function realness(I, rgb, ctx, s) {
       var C = Clash.CRIT, W = I.width, H = I.height;
       if (s.band) return { ok: false, why: 'band' };
-      var mask = maskOf(I, rgb), top = 0, bottom = 0, i, topEnd = Math.round(H * C.BAND_TOP) * W, bottomStart = (H - Math.round(H * C.BAND_BOTTOM)) * W;
-      for (i = 0; i < topEnd; i++) top += mask[i];
-      for (i = bottomStart; i < W * H; i++) bottom += mask[i];
+      var mask = maskOf(I, rgb), top = 0, bottom = 0, solid = 0, solidZone = 0, i, topEnd = Math.round(H * C.BAND_TOP) * W, bottomStart = (H - Math.round(H * C.BAND_BOTTOM)) * W;
+      for (i = 0; i < W * H; i++) {
+        if (!mask[i]) continue;
+        var zone = i < topEnd || i >= bottomStart, x = i % W;
+        if (i < topEnd) top++; if (i >= bottomStart) bottom++;
+        if (x > 0 && x < W - 1 && i >= W && i < W * H - W && mask[i - 1] && mask[i + 1] && mask[i - W] && mask[i + W]) { solid++; if (zone) solidZone++; }
+      }
       if (s.total && (top / s.total >= M.ZONE || bottom / s.total >= M.ZONE)) return { ok: false, why: 'zone' };
+      if (solid >= C.FLAT_MIN && solidZone >= M.ZONE * solid && (top + bottom) >= M.ZONE_LOGO * s.total) return { ok: false, why: 'zone' };
+      /* (asked on light backgrounds only: on a dark one the background itself would pass for ink) */
+      if (s.total && solid < 0.02 * s.total && Math.min(ctx.bg.rgb[0], ctx.bg.rgb[1], ctx.bg.rgb[2]) > M.LIGHT_BG && Math.max(rgb[0], rgb[1], rgb[2]) > M.INK_MAX + 40 && alongInk(I, mask) >= M.INK) return { ok: false, why: 'lettering' };
       if (s.flat >= C.FLAT_MIN && s.flat >= M.SOLID * s.total) return { ok: true, why: 'flat' };
       if (s.total < M.HAIR_TOTAL) return s.flat >= C.FLAT_MIN ? { ok: true, why: 'flat' } : { ok: false, why: 'tiny' };
 
