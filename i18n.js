@@ -98,6 +98,7 @@ var I18N = {
     "how.3": "Both colours must fill real areas of the chart, not an edge blend, a speck or a header band. A second model (Machado et al., 2009) must agree. Pairs that keep a visible shade step are left out and counted.",
     "how.4": "The pair is simulated again at lower severity, to show the mildest form of the deficiency at which it already merges.",
     "how.5": "Bars, lines and points are told apart from the pixels, so the advice for a second cue fits the mark.",
+    "how.near": "Small marks get one more look: when two colours merge in hue and only a narrow shade step (under 24) separates dots or thin lines, they are listed as a closer call.",
     "how.6": "It cannot see labels or patterns, or know what a colour means. It has not been tested with readers who have colour-vision deficiency, so treat a result as a flag, not a verdict.",
     "an.cue.line": "These read as lines or strokes. Give each one a dash pattern and label it at the end of the line — a texture is invisible at that width.",
     "an.cue.area": "These read as solid blocks. Hatching or a texture works here, and a label placed directly on the block works better still.",
@@ -163,6 +164,11 @@ var I18N = {
     "an.strict.art": "{n} involve a colour that is not part of the chart (an edge blend, a speck or a header band)",
     "pair.soft": "Hue merges for {types}; only lightness separates them",
     "ct.soft.head": "Only lightness keeps these apart",
+    "ct.near.head": "A closer call on small marks",
+    "pair.near": "Same hue for {types}. Only a narrow shade step is left ({dl}; the rule flags under 18), and small dots or thin lines need more. Our cut-off of 24 is not tested with readers.",
+    "vd.near.t": "A closer call on small marks",
+    "vd.near.one": "One pair on small marks is kept apart only by a narrow shade step.",
+    "vd.near": "{n} pairs on small marks are kept apart only by a narrow shade step.",
     "ct.repair.softleft": "{n} pair(s) are still kept apart by lightness alone, so those need a second cue (a label, a pattern or a marker shape).",
     "an.repair.check0soft": "Checked again on the repaired image: the checker finds no pair that loses its difference; {n} pair(s) are still kept apart by lightness alone."
   }

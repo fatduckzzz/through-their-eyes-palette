@@ -144,6 +144,37 @@ var TTEClash = (function () {
     return null;
   }
 
+  /* Are most of this colour's pixels in thin lines or small dots? Smaller marks need bigger colour differences (Szafir 2018).
+     True when the shape reading says line, or when at least half the pixels lie in small roundish blobs: under 2000 px, 40 px or less on the short side,
+     no more than 1.4 times as long as wide, filling 60 to 92% of their box (at the analysis size of at most 1000 px). Bars, filled areas and the
+     irregular pieces of a map do not qualify. The cut-offs are our own. */
+  function smallMarks(img, rgb) {
+    var sh = markShape(img, rgb);
+    if (sh === 'line') return true;
+    if (sh === 'bar') return false;
+    var data = img.data, W = img.width, H = img.height, tol = CRIT.TOL, n = W * H, mask = new Uint8Array(n), i, p;
+    for (i = 0, p = 0; i < n; i++, p += 4) if (Math.abs(data[p] - rgb[0]) <= tol && Math.abs(data[p + 1] - rgb[1]) <= tol && Math.abs(data[p + 2] - rgb[2]) <= tol) mask[i] = 1;
+    var seen = new Uint8Array(n), stack = new Int32Array(n), small = 0, all = 0;
+    for (i = 0; i < n; i++) {
+      if (!mask[i] || seen[i]) continue;
+      var sp = 0, area = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
+      stack[sp++] = i; seen[i] = 1;
+      while (sp) {
+        var q = stack[--sp], x = q % W, y = (q - x) / W; area++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && mask[q - 1] && !seen[q - 1]) { seen[q - 1] = 1; stack[sp++] = q - 1; }
+        if (x < W - 1 && mask[q + 1] && !seen[q + 1]) { seen[q + 1] = 1; stack[sp++] = q + 1; }
+        if (y > 0 && mask[q - W] && !seen[q - W]) { seen[q - W] = 1; stack[sp++] = q - W; }
+        if (y < H - 1 && mask[q + W] && !seen[q + W]) { seen[q + W] = 1; stack[sp++] = q + W; }
+      }
+      if (area < 20) continue;
+      all += area;
+      var bw = x1 - x0 + 1, bh = y1 - y0 + 1, fill = area / (bw * bh);
+      if (area < 2000 && Math.min(bw, bh) <= 40 && Math.max(bw, bh) <= 1.4 * Math.min(bw, bh) && fill >= 0.6 && fill <= 0.92) small += area;
+    }
+    return all > 0 && small / all >= 0.5;
+  }
+
   /* CVD is the cvd.js module (rgb2lab, simulate). img = {data, width, height} at the analysis size. res = CVDAnalyse.run(...) result.
      Returns one record per finding, in the order of res.findings. */
   function verify(CVD, img, res) {
@@ -194,6 +225,6 @@ var TTEClash = (function () {
     return res;
   }
 
-  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, markShape: markShape, CRIT: CRIT };
+  return { verify: verify, applyStrict: applyStrict, de2000: de2000, machado: machado, mildestSeverity: mildestSeverity, markShape: markShape, smallMarks: smallMarks, CRIT: CRIT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = TTEClash;

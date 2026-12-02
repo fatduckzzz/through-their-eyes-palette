@@ -79,3 +79,6 @@ The page has two tabs, "Check a chart" and "Check a palette" (the palette editor
 
 ## Layout (2 Dec 2026)
 Pages sit in a sticky header: Check a chart (`#chart`), Check a palette (`#palette`), How it works (`#how`); no drop-downs or folds. The chart page starts from a drop zone (drop, paste with Ctrl+V, file button) or one of three example charts (`assets/examples/`, U.S. Department of Agriculture, Economic Research Service, public domain, credited on the page). A switch above the analysed chart shows it as typical vision, protanopia, deuteranopia or tritanopia (the checker's Brettel simulation).
+
+## Closer call on small marks (2 Dec 2026)
+When two colours merge in hue, only a narrow shade step (simulated lightness difference 18 to 24) keeps them apart, and both are drawn as thin lines or small dots, the tool lists them first as "a closer call on small marks" and says so in the verdict. Smaller marks need larger colour differences (Szafir 2018); the cut-off of 24 and the small-mark test (`clash.js smallMarks`) are our own and not validated against readers. The audited rule and numbers are unchanged. On the 480 audited charts it fires on 8 (2 scatter plots and 6 line charts; 5 of them have no confirmed pair): `chart_audit/v4_plan_b/near_check.js`.

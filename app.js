@@ -229,12 +229,13 @@
     listEl.innerHTML = '';
     shownCues = {};
 
-    var soft = softOf(result), maybe = result.borderline || [], low = lowContrastOf(state);
-    renderVerdict(result, maybe);
+    var lit = softOf(state), near = lit.near, soft = lit.soft, maybe = result.borderline || [], low = lowContrastOf(state);
+    renderVerdict(result, maybe, near);
     if (!result.findings.length) {
-      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length, low.length);
+      statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length + near.length, low.length);
       statusEl.className = 'an-status is-clean';
       paintChart(state);
+      addNear(near);
       addMaybe(maybe);
       addSoft(soft);
       addLow(low);
@@ -245,7 +246,7 @@
 
     statusEl.className = 'an-status is-warn';
     var nHigh = result.findings.filter(function (f) { return f.severity === 'high'; }).length;
-    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length, low.length);
+    statusEl.innerHTML = TTEUI.summaryHtml(result.findings.length, nHigh, soft.length, maybe.length + near.length, low.length);
 
     /* 颜色本身是不是超载了？这跟色觉障碍无关，是更上游的问题：
        类别多到一定程度，谁都记不住颜色对应哪一类。放在最前面，
@@ -256,6 +257,8 @@
       over.textContent = fill(t('an.overload'), { n: result.categoricalCount });
       listEl.appendChild(over);
     }
+
+    addNear(near);
 
     /* 每处问题：图上标一处 + 清单里一条 */
     paintChart(state);
@@ -281,25 +284,50 @@
   function r8(c) { return [Math.max(0, Math.min(255, Math.round(c[0]))), Math.max(0, Math.min(255, Math.round(c[1]))), Math.max(0, Math.min(255, Math.round(c[2])))]; }
 
   /* the heads-up tier: pairs that only lightness keeps apart (outside the audited rule), at most three, same definition as the story */
-  function softOf(result) {
+  /* Pairs whose hue merges and that only lightness keeps apart (outside the audited rule). Two kinds:
+     near  the shade step is narrow (under NEAR_DL, where the rule flags under 18) AND both colours are drawn as small marks: shown with the main results;
+     soft  the rest, at most three, as before. NEAR_DL is our own cut-off, not validated against readers. */
+  var NEAR_DL = 24;
+  function softOf(state) {
+    var result = state.result, img = { data: state.imageData.data, width: state.w, height: state.h };
     var cs = result.colours.filter(function (c) {
       var l = CVD.rgb2lab(c.rgb[0], c.rgb[1], c.rgb[2]);
       return Math.sqrt(l[1] * l[1] + l[2] * l[2]) > 18 && c.share >= 0.0006;
     });
     var hard = {}; (result.allFindings || result.findings).forEach(function (f) { hard[[f.hexA, f.hexB].sort().join('|')] = 1; });
-    return REP.softPairs(cs.map(function (c) { return c.rgb; }))
+    var all = REP.softPairs(cs.map(function (c) { return c.rgb; }))
       .filter(function (q) { return !hard[[cs[q.i].hex, cs[q.j].hex].sort().join('|')]; })
-      .sort(function (a, b) { return a.light - b.light; }).slice(0, 3)
-      .map(function (q) { return { a: cs[q.i].hex, b: cs[q.j].hex, types: q.types }; });
+      .sort(function (a, b) { return a.light - b.light; });
+    var cache = {};
+    function small(c) { return c.hex in cache ? cache[c.hex] : (cache[c.hex] = TTEClash.smallMarks(img, c.rgb)); }
+    function real(c) { var n = 0, d = img.data, i; for (i = 0; i < d.length; i += 4) if (Math.abs(d[i] - c.rgb[0]) <= 12 && Math.abs(d[i + 1] - c.rgb[1]) <= 12 && Math.abs(d[i + 2] - c.rgb[2]) <= 12) n++; return n >= 150; }
+    var near = [], soft = [];
+    all.forEach(function (q) {
+      var item = { a: cs[q.i].hex, b: cs[q.j].hex, types: q.types, dl: q.light };
+      if (q.light >= 18 && q.light < NEAR_DL && near.length < 4 && real(cs[q.i]) && real(cs[q.j]) && small(cs[q.i]) && small(cs[q.j])) near.push(item);
+      else if (soft.length < 3) soft.push(item);
+    });
+    return { near: near, soft: soft };
+  }
+  function addNear(near) {
+    if (!near.length) return;
+    var h = document.createElement('div'); h.className = 'ct-check-subhead'; h.textContent = t('ct.near.head'); listEl.appendChild(h);
+    var ul = document.createElement('ul'); ul.className = 'ct-pairs';
+    ul.innerHTML = near.map(function (q) { return TTEUI.pairRow({ a: q.a, b: q.b, i: null, j: null, severity: 'near', types: q.types, dl: q.dl.toFixed(1) }); }).join('');
+    listEl.appendChild(ul);
   }
   /* one plain sentence per chart, above the details */
-  function renderVerdict(result, maybe) {
+  function renderVerdict(result, maybe, near) {
     var el = document.getElementById('anVerdict'); if (!el) return;
     var n = result.findings.length, kind, tt, ss;
     if (!n && result.categoricalCount <= 1) { kind = 'one'; tt = t('vd.one.t'); ss = t('vd.one.s'); }
     else if (n) { kind = 'need'; tt = n === 1 ? t('vd.need.t1') : fill(t('vd.need.t'), { n: n }); ss = t('vd.need.s'); }
     else if (maybe.length) { kind = 'maybe'; tt = fill(t('vd.maybe.t'), { n: maybe.length }); ss = t('vd.maybe.s'); }
     else { kind = 'none'; tt = t('vd.none.t'); ss = t('vd.none.s'); }
+    if (near.length) {
+      var more = near.length === 1 ? t('vd.near.one') : fill(t('vd.near'), { n: near.length });
+      if (kind === 'none' || kind === 'one') { kind = 'maybe'; tt = t('vd.near.t'); ss = more; } else ss += ' ' + more;
+    }
     el.className = 'an-verdict is-' + kind;
     el.innerHTML = '<b>' + TTEUI.esc(tt) + '</b><span>' + TTEUI.esc(ss) + '</span>';
   }
