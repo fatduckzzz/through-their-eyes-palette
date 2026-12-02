@@ -84,6 +84,9 @@
     wrap.hidden = false;
     statusEl.textContent = t('an.working');
     listEl.innerHTML = '';
+    pressEye('normal');
+    document.getElementById('anVerdict').innerHTML = '';
+    document.getElementById('anVerdict').className = 'an-verdict';
 
     var reader = new FileReader();
     reader.onload = function (ev) {
@@ -145,26 +148,82 @@
     });
   })();
 
-  /* two tabs: check a chart / check a palette */
+  /* the pages in the header: #chart, #palette, #how */
   (function () {
-    var tabs = { chart: ['tabChart', 'panelChart'], palette: ['tabPalette', 'panelPalette'] };
+    var views = { chart: 'viewChart', palette: 'viewPalette', how: 'viewHow' };
+    var links = document.querySelectorAll('.topnav a');
     function show(which) {
-      Object.keys(tabs).forEach(function (k) {
-        var on = k === which;
-        document.getElementById(tabs[k][0]).setAttribute('aria-selected', String(on));
-        document.getElementById(tabs[k][1]).hidden = !on;
-      });
-      try { history.replaceState(null, '', which === 'palette' ? '#palette' : location.pathname + location.search); } catch (e) { /* file: pages */ }
+      if (!views[which]) which = 'chart';
+      Object.keys(views).forEach(function (k) { document.getElementById(views[k]).hidden = k !== which; });
+      [].forEach.call(links, function (l) { if (l.getAttribute('data-view') === which) l.setAttribute('aria-current', 'page'); else l.removeAttribute('aria-current'); });
     }
-    Object.keys(tabs).forEach(function (k) { var b = document.getElementById(tabs[k][0]); if (b) b.addEventListener('click', function () { show(k); }); });
-    show(location.hash === '#palette' ? 'palette' : 'chart');
+    function fromHash() { show(location.hash.replace('#', '')); window.scrollTo(0, 0); }
+    window.addEventListener('hashchange', fromHash);
+    fromHash();
   })();
+
+  /* start from a drop, a paste or an example, as well as the file button */
+  function take(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { wrap.hidden = false; document.getElementById('anVerdict').innerHTML = ''; statusEl.textContent = t('drop.bad'); listEl.innerHTML = ''; return; }
+    if (location.hash && location.hash !== '#chart') location.hash = '#chart';
+    load(file);
+    setTimeout(function () { wrap.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }, 120);
+  }
+  (function () {
+    var drop = document.getElementById('drop');
+    if (drop) {
+      ['dragenter', 'dragover'].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+      ['dragleave', 'drop'].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+      drop.addEventListener('drop', function (e) { take(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+    }
+    ['dragover', 'drop'].forEach(function (n) { window.addEventListener(n, function (e) { e.preventDefault(); }); });   /* a drop beside the box must not navigate away */
+    window.addEventListener('paste', function (e) {
+      var items = e.clipboardData && e.clipboardData.items; if (!items) return;
+      for (var i = 0; i < items.length; i++) if (items[i].kind === 'file') { take(items[i].getAsFile()); e.preventDefault(); return; }
+    });
+    [].forEach.call(document.querySelectorAll('.ex'), function (b) {
+      b.addEventListener('click', function () {
+        var url = b.getAttribute('data-ex');
+        fetch(url).then(function (r) { return r.blob(); }).then(function (bl) { take(new File([bl], url.split('/').pop(), { type: bl.type || 'image/png' })); });
+      });
+    });
+  })();
+
+  /* see the analysed chart as each type of colour vision; the badges stay */
+  var shownEye = 'normal';
+  function paintChart(state) {
+    var ctx = canvas.getContext('2d'), src = state.imageData;
+    if (shownEye === 'normal') ctx.putImageData(src, 0, 0);
+    else {
+      state.sims = state.sims || {};
+      if (!state.sims[shownEye]) {
+        var d = new Uint8ClampedArray(src.data), memo = {}, i, k, v;
+        for (i = 0; i < d.length; i += 4) {
+          k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+          v = memo[k] || (memo[k] = CVD.simulate([d[i], d[i + 1], d[i + 2]], shownEye));
+          d[i] = v[0]; d[i + 1] = v[1]; d[i + 2] = v[2];
+        }
+        state.sims[shownEye] = new ImageData(d, src.width, src.height);
+      }
+      ctx.putImageData(state.sims[shownEye], 0, 0);
+    }
+    if (state.result.findings.length) drawMarkers(ctx, state.result.findings, 1);
+  }
+  function pressEye(eye) {
+    shownEye = eye;
+    [].forEach.call(document.querySelectorAll('#anView button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-eye') === eye)); });
+  }
+  [].forEach.call(document.querySelectorAll('#anView button'), function (b) {
+    b.addEventListener('click', function () { pressEye(b.getAttribute('data-eye')); if (lastAnalysis) paintChart(lastAnalysis); });
+  });
 
   function renderAnalysis(state) {
     var result = state.result, w = state.w, h = state.h;
 
     canvas.width = w; canvas.height = h;
     var ctx = canvas.getContext('2d');
+    state.sims = null;
     ctx.putImageData(state.imageData, 0, 0);
 
     listEl.innerHTML = '';
@@ -175,6 +234,7 @@
     if (!result.findings.length) {
       statusEl.innerHTML = TTEUI.summaryHtml(0, 0, soft.length, maybe.length, low.length);
       statusEl.className = 'an-status is-clean';
+      paintChart(state);
       addMaybe(maybe);
       addSoft(soft);
       addLow(low);
@@ -198,7 +258,7 @@
     }
 
     /* 每处问题：图上标一处 + 清单里一条 */
-    drawMarkers(ctx, result.findings, 1);
+    paintChart(state);
     result.findings.forEach(function (f, i) {
       listEl.appendChild(findingRow(f, i + 1));
     });
@@ -237,7 +297,7 @@
     var el = document.getElementById('anVerdict'); if (!el) return;
     var n = result.findings.length, kind, tt, ss;
     if (!n && result.categoricalCount <= 1) { kind = 'one'; tt = t('vd.one.t'); ss = t('vd.one.s'); }
-    else if (n) { kind = 'need'; tt = fill(t('vd.need.t'), { n: n }); ss = t('vd.need.s'); }
+    else if (n) { kind = 'need'; tt = n === 1 ? t('vd.need.t1') : fill(t('vd.need.t'), { n: n }); ss = t('vd.need.s'); }
     else if (maybe.length) { kind = 'maybe'; tt = fill(t('vd.maybe.t'), { n: maybe.length }); ss = t('vd.maybe.s'); }
     else { kind = 'none'; tt = t('vd.none.t'); ss = t('vd.none.s'); }
     el.className = 'an-verdict is-' + kind;

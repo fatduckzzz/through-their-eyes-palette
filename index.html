@@ -7,76 +7,81 @@
 <meta name="description" content="Check a finished chart image for colour-vision deficiency: the tool names the colour pairs that merge, confirms them on the chart pixels with a second simulation, shows where they sit and proposes new colours. Everything runs in your browser.">
 <!-- 字体自托管，中文走系统栈：Google Fonts 在中国大陆不可达 -->
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="prism.css?v=8">
+<link rel="stylesheet" href="prism.css?v=11">
 </head>
 <body>
 <canvas id="ambient" aria-hidden="true"></canvas>
 
-<header class="masthead">
+<header class="topbar">
   <div class="wrap">
-    <span class="brand">Through Their Eyes <em>· Chart colour check</em></span>
+    <a class="brand" href="#chart">Through Their Eyes <em>· Chart colour check</em></a>
+    <nav class="topnav" aria-label="Pages">
+      <a href="#chart" data-view="chart" data-i="tab.chart"></a>
+      <a href="#palette" data-view="palette" data-i="tab.palette"></a>
+      <a href="#how" data-view="how" data-i="how.title"></a>
+    </nav>
   </div>
 </header>
 
 <main class="wrap" id="ctool">
 
-  <div class="intro">
-    <div class="intro-inner">
-      <div class="kicker" data-i="ct.kicker"></div>
-      <h1 data-i="ct.title"></h1>
-      <p class="lede" data-i="ct.lede"></p>
-    </div>
-  </div>
-
-  <div class="ct-tabs" role="tablist" aria-label="What to check">
-    <button type="button" role="tab" id="tabChart" class="ct-tab" aria-selected="true" aria-controls="panelChart" data-i="tab.chart"></button>
-    <button type="button" role="tab" id="tabPalette" class="ct-tab" aria-selected="false" aria-controls="panelPalette" data-i="tab.palette"></button>
-  </div>
-
-  <div id="panelChart" role="tabpanel" aria-labelledby="tabChart">
-  <!-- ── 图片检查 ─────────────────────────────────────────── -->
-  <section class="panel ct-img">
-    <div class="ct-img-head">
-      <div>
-        <h2 data-i="an.title"></h2>
-        <p class="mono-note" data-i="an.lede"></p>
+  <!-- ── check a chart ─────────────────────────────────── -->
+  <div class="view" id="viewChart">
+    <section class="hero">
+      <div class="hero-text">
+        <div class="kicker" data-i="ct.kicker"></div>
+        <h1 data-i="ct.title"></h1>
+        <p class="lede" data-i="ct.lede"></p>
+        <ul class="trust">
+          <li data-i="trust.1"></li>
+          <li data-i="trust.2"></li>
+          <li data-i="trust.3"></li>
+        </ul>
       </div>
-      <label class="btn ct-img-upload">
-        <span data-i="ct.img.upload"></span>
-        <input type="file" id="ctImgInput" accept="image/*" hidden>
-      </label>
-    </div>
+      <div class="drop panel" id="drop">
+        <svg class="drop-ic" viewBox="0 0 64 48" aria-hidden="true"><rect x="2" y="26" width="10" height="20" rx="2" fill="#ff5b4a"/><rect x="16" y="14" width="10" height="32" rx="2" fill="#ffb24a"/><rect x="30" y="20" width="10" height="26" rx="2" fill="#7fd36b"/><rect x="44" y="6" width="10" height="40" rx="2" fill="#46a6ff"/><path d="M2 46.5h60" stroke="#8a857b" stroke-width="2"/></svg>
+        <b class="drop-t" data-i="drop.t"></b>
+        <span class="drop-s" data-i="drop.s"></span>
+        <label class="btn ct-img-upload"><span data-i="ct.img.upload"></span><input type="file" id="ctImgInput" accept="image/*" hidden></label>
+        <div class="examples">
+          <span class="examples-l" data-i="ex.label"></span>
+          <button type="button" class="ex" data-ex="assets/examples/bars.png"><img src="assets/examples/bars_t.jpg" alt="" width="96" height="72"><span data-i="ex.bars"></span></button>
+          <button type="button" class="ex" data-ex="assets/examples/lines.jpg"><img src="assets/examples/lines_t.jpg" alt="" width="96" height="72"><span data-i="ex.lines"></span></button>
+          <button type="button" class="ex" data-ex="assets/examples/one-colour.png"><img src="assets/examples/one-colour_t.jpg" alt="" width="96" height="72"><span data-i="ex.one"></span></button>
+        </div>
+        <label class="audit-fix an-sens"><input type="checkbox" id="anSens" checked><span data-i="an.sens"></span></label>
+        <p class="mono-note drop-note" data-i="an.sens.note"></p>
+      </div>
+    </section>
 
-    <p class="mono-note privacy" data-i="ct.img.note"></p>
-    <label class="audit-fix an-sens"><input type="checkbox" id="anSens" checked><span data-i="an.sens"></span></label>
-    <p class="mono-note" data-i="an.sens.note"></p>
-
-    <!-- 分析结果：标注图 + 问题清单 -->
-    <div id="ctAnalysis" hidden>
+    <div id="ctAnalysis" class="panel results" hidden>
       <div class="an-verdict" id="anVerdict" aria-live="polite"></div>
       <div class="an-status" id="anStatus" aria-live="polite"></div>
       <div class="an-layout">
         <figure class="an-figure">
+          <div class="seg" id="anView" role="group" aria-label="See the chart as">
+            <button type="button" data-eye="normal" aria-pressed="true" data-i="ct.eye.normal"></button>
+            <button type="button" data-eye="protan" aria-pressed="false" data-i="ct.protan"></button>
+            <button type="button" data-eye="deutan" aria-pressed="false" data-i="ct.deutan"></button>
+            <button type="button" data-eye="tritan" aria-pressed="false" data-i="ct.tritan"></button>
+          </div>
           <canvas id="anCanvas"></canvas>
           <figcaption class="mono-note" data-i="an.figcaption"></figcaption>
         </figure>
         <div class="an-findings" id="anFindings"></div>
       </div>
     </div>
-
-    <!-- 四宫格模拟（原有功能） -->
     <div id="ctImgGrid" class="ct-img-grid" hidden></div>
-  </section>
-
-  <details class="panel ct-how" id="ctHow">
-    <summary data-i="how.title"></summary>
-    <ol class="how-list"><li data-i="how.1"></li><li data-i="how.2"></li><li data-i="how.3"></li><li data-i="how.4"></li><li data-i="how.5"></li></ol>
-    <p class="mono-note" data-i="how.6"></p>
-  </details>
+    <p class="mono-note ex-credit" data-i="ex.credit"></p>
   </div>
 
-  <!-- ── 配色表 ───────────────────────────────────────────── -->
-  <section class="panel ct-main" id="panelPalette" role="tabpanel" aria-labelledby="tabPalette" hidden>
+  <!-- ── check a palette ───────────────────────────────── -->
+  <div class="view" id="viewPalette" hidden>
+    <div class="page-head">
+      <h1 class="page-title" data-i="pal.title"></h1>
+      <p class="lede" data-i="pal.lede"></p>
+    </div>
+    <section class="panel ct-main" id="panelPalette">
    <div class="ct-cols">
    <div class="ct-left">
     <div class="ct-presets">
@@ -132,6 +137,23 @@
    </div>
    </div>
   </section>
+  </div>
+
+  <!-- ── how it decides ────────────────────────────────── -->
+  <div class="view" id="viewHow" hidden>
+    <div class="page-head">
+      <h1 class="page-title" data-i="how.title"></h1>
+      <p class="lede" data-i="how.lede"></p>
+    </div>
+    <ol class="steps">
+      <li class="panel"><span class="step-n">1</span><h2 data-i="how.h1"></h2><p data-i="how.1"></p></li>
+      <li class="panel"><span class="step-n">2</span><h2 data-i="how.h2"></h2><p data-i="how.2"></p></li>
+      <li class="panel"><span class="step-n">3</span><h2 data-i="how.h3"></h2><p data-i="how.3"></p></li>
+      <li class="panel"><span class="step-n">4</span><h2 data-i="how.h4"></h2><p data-i="how.4"></p></li>
+      <li class="panel"><span class="step-n">5</span><h2 data-i="how.h5"></h2><p data-i="how.5"></p></li>
+      <li class="panel limit"><span class="step-n">!</span><h2 data-i="how.h6"></h2><p data-i="how.6"></p></li>
+    </ol>
+  </div>
 
   <footer class="colophon">
     <p data-i="foot.about"></p>
@@ -144,7 +166,7 @@
 </main>
 
 <script src="ambient.js" defer></script>
-<script src="i18n.js?v=17"></script>
+<script src="i18n.js?v=19"></script>
 <script src="cvd.js"></script>
 <script src="analyse.js"></script>
 <script src="clash.js?v=3"></script>
@@ -152,6 +174,6 @@
 <script src="repair.js?v=3"></script>
 <script src="ui.js?v=4"></script>
 <script src="ctool.js?v=6"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
