@@ -27,7 +27,10 @@ A switch above the chart shows it as typical vision, protanopia, deuteranopia or
 2. The **first rule** (below) runs on strongly coloured pairs. It is the rule the audits froze.
 3. **Every pair** of colours that mark data is then judged for all three types. Colours with CIELAB chroma above 18 count; muted colours, greys and black count when they fill solid pieces, dots or a curved line.
 4. **Strict criteria** (`clash.js`, pre-registered for the audits): CIEDE2000 and lightness difference both under 10 under Brettel et al. *and* Machado et al. (2009), and at least 20 apart in typical vision.
-5. Filters: header or footer zone (and logos there), outlines and edge blends of filled areas, compression halos, coloured fringes of black lettering, specks; shades of one line are merged. The filter cut-offs are our own, tuned on the audited charts.
+5. Filters: header or footer zone (and logos there), outlines and edge blends of filled areas, compression halos, coloured fringes of black lettering, specks; shades of one line are merged.
+6. Smooth shading: lighter and darker shades of one hue that blend into each other pixel by pixel (gradients, soft 3D shading, shadows on the background) are read as one fill, and a pair of two shaded fills is confirmed only if the shade pairs that merge make up at least half of it by area.
+
+The filter cut-offs are our own, tuned on the audited charts.
 
 ## The first rule
 
@@ -52,13 +55,13 @@ All in `chart_audit/v5_full_audit/` (see its README). "Truth" is the strict crit
 - 671,061 pairs over the whole screen gamut: the previous version of the chart check missed 51% of the 38,232 truly merging pairs, almost all because muted colours, greys and black were never compared.
 - 264 synthetic charts: merging pairs confirmed 95% (previous version 84%); grey or muted merging pairs 52% (0%); none of 66 clearly distinct pairs confirmed.
 - 480 audited charts: a confirmed pair on 109 of 360 ERS charts and 27 of 120 OWID charts. Some of the pairs it adds involve clip art or photographs, which it cannot tell from marks.
-- The repair cleared every confirmed merge on 145 of 149 audited charts. It is the checker grading its own repair.
+- The repair cleared every confirmed merge on 146 of 149 audited charts. It is the checker grading its own repair.
 
 ## Limits
 
 - **Not validated against people with colour vision deficiency.** A flag is a warning, not proof that a reader fails.
 - Simulation models dichromacy (Brettel, Viénot and Mollon 1997, constants from [libDaltonLens](https://github.com/DaltonLens/libDaltonLens)); milder forms are approximated by blending the Machado matrix.
-- It cannot see labels or patterns, or know what a colour means. Clip art and photographs can be read as marks. Very small or pale marks and most thin grey lines can be missed. Colour names are approximate.
+- It cannot see labels or patterns, or know what a colour means. Clip art and photographs can be read as marks. A flat darker side of a 3D bar, with a hard edge, counts as its own colour. Very small or pale marks and most thin grey lines can be missed. Colour names are approximate.
 - Very saturated colours fall outside the screen gamut after simulation and are clipped.
 - It checks colour only: passing is not a guarantee of readability.
 - A repair by lightness or hue can fight a chart's meaning, for example a sequential scale or a brand colour.

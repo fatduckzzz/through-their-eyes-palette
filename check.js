@@ -46,6 +46,13 @@ var TTECheck = (function () {
     VARIANT_DE: 12,       // a thin colour this close (CIEDE2000) to a bigger one of the same hue, and lying along it, is a shade of that mark
     VARIANT_SHARE: 0.5,
     VARIANT_HUG: 0.6,
+    SMOOTH: 6,            // a pixel lies inside a smooth run when no neighbour differs by more than this (RGB, any channel)
+    SHADED_PART: 0.6,     // two colours of one hue are one shaded fill when this share of one's smooth pixels sit in runs that also hold the other
+    SHADED_MIN: 20,       // (a run counts as holding a colour from this many pixels)
+    SHADED_SMOOTH: 0.15,  // (and the colour needs this share of its own pixels inside smooth runs)
+    NEUTRAL: 8,           // chroma up to which a colour has no usable hue: greys only shade into greys
+    BG_SHADE: 15,         // a background gradient: a colour this close (CIEDE2000) to the background and in one smooth run with it
+    SHADED_PAIR: 0.5,     // two fills of which one is shaded are a confirmed pair when this share of their area pairings merge
     NEAR_DL: 24
   };
 
@@ -293,14 +300,45 @@ var TTECheck = (function () {
       }
       base.colours.forEach(function (c) { var x = colour(c.hex, c.rgb); c.chromatic = x.chromatic; c.isBg = x.isBg; c.data = !x.isBg && x.mark() && x.real().ok; c.why = x.isBg ? 'background' : x.real().why; });
       variants(I, base.colours, info, ctx);
+      var shaded = shadings(I, base.colours, info, bg);
       var data_ = base.colours.filter(function (c) { return c.data; });
       res.dataColours = data_.length;
+      /* "N colours are carrying category information" counts the colours that mark data, not every shade the finder kept apart */
+      res.categoricalCount = data_.length;
+      res.colourOverloaded = counted.colourOverloaded && res.categoricalCount > A.CONFIG.CATEGORICAL_MAX;
 
       var first = {}; base.findings.forEach(function (f) { first[key(f)] = f; });
+      var across = {}, area = {}, whole = {};                           // pairs of fills of which at least one is shaded
+      base.colours.forEach(function (c) { area[c.hex] = c.share; var s = shaded[c.hex]; if (s) whole[s] = (whole[s] || 0) + c.share; });
+      function confirm(g, j, f1) {
+        var f = {}, k, src = f1 || g;
+        for (k in src) f[k] = src[k];
+        f.second = !f1; f.muted = !info[f.hexA].chromatic || !info[f.hexB].chromatic; f.orig00 = j.orig;
+        f.tier = 'confirmed'; f.types = j.types; f.d = j.d;
+        f.severity = f1 ? f1.severity : (j.d.b < 7 && j.d.m < 7 ? 'high' : 'moderate');
+        res.findings.push(f);
+      }
       full.findings.forEach(function (g) {
         var a = colour(g.hexA, g.a), b = colour(g.hexB, g.b), f1 = first[key(g)];
         if (!a.chromatic && !b.chromatic) return;                       // colour vision takes nothing from two greys
         var j = Clash.judgeLabs(a.labs, b.labs);
+        if (shaded[a.hex] || shaded[b.hex]) {                           // shaded fills are judged as wholes
+          var ra = shaded[a.hex] || a.hex, rb = shaded[b.hex] || b.hex, stands = a.hex === ra && b.hex === rb;
+          if (ra === rb) return;
+          if (ra === bg.hex || rb === bg.hex) { if (!stands) return; }
+          else {
+            if ((a.variant && !shaded[a.hex]) || (b.variant && !shaded[b.hex])) return;
+            if (j.tier === 'confirmed') {
+              if (!a.mark() || !b.mark() || !a.real().ok || !b.real().ok) return;
+              var k2 = [ra, rb].sort().join('|'), x = across[k2] || (across[k2] = { merged: 0, all: (whole[ra] || area[ra]) * (whole[rb] || area[rb]), best: null });
+              var rank = (stands ? 0 : 1000) + j.d.b + j.d.m;
+              x.merged += area[a.hex] * area[b.hex];
+              if (!x.best || rank < x.best.rank) x.best = { g: g, j: j, f1: f1, rank: rank };
+              return;
+            }
+            if (!stands) return;
+          }
+        }
         if (a.isBg || b.isBg) {                                         // a mark against the background
           var m = a.isBg ? b : a, back = a.isBg ? a : b;
           if (j.tier === 'confirmed' && m.mark() && m.real().ok) res.fades.push({ hexA: m.hex, hexB: back.hex, a: m.rgb, b: back.rgb, types: j.types, d: j.d, orig: j.orig, tier: 'fades' });
@@ -328,6 +366,19 @@ var TTECheck = (function () {
         } else if (j.tier === 'everyone' && !f.muted) {
           f.tier = 'everyone'; f.origDE00 = j.orig; f.fix = null; res.everyone.push(f);
         }
+      });
+
+      /* two fills of which at least one is shaded: a confirmed pair when most of what they paint merges (by area), a closer call when only
+         some of their shades do */
+      Object.keys(across).forEach(function (k2) {
+        var x = across[k2], b = x.best;
+        res.borderline = res.borderline.filter(function (f) { return [shaded[f.hexA] || f.hexA, shaded[f.hexB] || f.hexB].sort().join('|') !== k2; });
+        if (x.merged >= M.SHADED_PAIR * x.all) { confirm(b.g, b.j, b.f1); res.findings[res.findings.length - 1].shaded = true; return; }
+        var src = b.f1 || b.g, f = {}, k;
+        for (k in src) f[k] = src[k];
+        f.second = !b.f1; f.shaded = true; f.tier = 'borderline'; f.types = b.j.types; f.d = b.j.d; f.orig00 = b.j.orig;
+        f.muted = !info[f.hexA].chromatic || !info[f.hexB].chromatic;
+        res.borderline.push(f);
       });
 
       /* shapes, the mildest form, and a one-colour suggestion that is checked against every other mark colour */
@@ -376,6 +427,84 @@ var TTECheck = (function () {
           return;
         }
       });
+    }
+
+    /* A shaded fill (a gradient, a 3D-style bar, a shaded background) paints one thing in a run of light and dark colours. Colours of one
+       hue that sit together in such smooth runs are read as one fill, stood for by the shade that covers the most of it. Shades with a hard
+       edge between them (two flat series in a light and a dark blue, or the flat side face of a 3D block) are left as separate colours.
+       Returns, for every shade of a fill (the standing one included), the hex of the colour that stands for it. */
+    function shadings(I, colours, info, bg) {
+      var out = {}, list = colours.filter(function (c) { return c.hex === bg.hex || c.data; }).sort(function (p, q) { return (q.hex === bg.hex) - (p.hex === bg.hex) || q.share - p.share; });
+      var labs = list.map(function (c) { return info[c.hex].labs.lab; });
+      function sameHue(i, j) {
+        var ci = Math.sqrt(labs[i][1] * labs[i][1] + labs[i][2] * labs[i][2]), cj = Math.sqrt(labs[j][1] * labs[j][1] + labs[j][2] * labs[j][2]);
+        if (ci <= M.NEUTRAL || cj <= M.NEUTRAL) return ci <= M.CHROMATIC && cj <= M.CHROMATIC;
+        var dh = Math.abs(hueOf(labs[i]) - hueOf(labs[j])); if (dh > 180) dh = 360 - dh;
+        return dh <= M.SHADE_DEG;
+      }
+      function may(h, i) { return sameHue(h, i) && (list[h].hex !== bg.hex || Clash.de2000(labs[h], labs[i]) < M.BG_SHADE); }
+      var any = list.some(function (c, i) { for (var h = 0; h < i; h++) if (may(h, i)) return true; return false; });
+      if (!any) return out;
+
+      var runs = smoothRuns(I, list);
+      function together(i, h) {
+        var mine = 0, shared = 0, r;
+        for (r in runs.per[i]) { mine += runs.per[i][r]; if ((runs.per[h][r] || 0) >= M.SHADED_MIN) shared += runs.per[i][r]; }
+        return mine >= M.SHADED_MIN && mine >= M.SHADED_SMOOTH * runs.owned[i] && shared >= M.SHADED_PART * mine;
+      }
+      var fams = [];
+      list.forEach(function (c, i) {
+        for (var f = 0; f < fams.length; f++) if (may(fams[f][0], i) && together(i, fams[f][0])) { fams[f].push(i); return; }
+        fams.push([i]);
+      });
+      fams.forEach(function (fam) {
+        if (fam.length < 2) return;
+        var stand = fam[0];                                           // the shade that covers the most (the list is in that order)
+        fam.forEach(function (i) {
+          var c = list[i];
+          out[c.hex] = list[stand].hex;
+          if (i === stand) return;
+          c.variant = list[stand].hex; info[c.hex].variant = list[stand].hex; c.data = false;
+          c.why = (list[stand].hex === bg.hex ? 'background shading' : 'shading of ' + list[stand].hex);
+        });
+      });
+      return out;
+    }
+    /* connected runs of smooth pixels (no neighbour differs by more than SMOOTH: the pixels along a hard or anti-aliased edge are not),
+       and for each listed colour how many of its pixels each run holds */
+    function smoothRuns(I, list) {
+      var W = I.width, H = I.height, n = W * H, d = I.data, tol = Clash.CRIT.TOL, smooth = new Uint8Array(n), i, x, y;
+      function near(i1, i2) { var p = i1 * 4, q = i2 * 4; return Math.abs(d[p] - d[q]) <= M.SMOOTH && Math.abs(d[p + 1] - d[q + 1]) <= M.SMOOTH && Math.abs(d[p + 2] - d[q + 2]) <= M.SMOOTH; }
+      for (i = 0; i < n; i++) {
+        x = i % W; y = (i - x) / W;
+        smooth[i] = (x === 0 || near(i, i - 1)) && (x === W - 1 || near(i, i + 1)) && (y === 0 || near(i, i - W)) && (y === H - 1 || near(i, i + W)) ? 1 : 0;
+      }
+      var per = list.map(function () { return {}; }), owned = list.map(function () { return 0; }), memo = {}, seen = new Uint8Array(n), stack = new Int32Array(n), run = 0;
+      function ownerOf(i) {                                   /* the nearest listed colour within tolerance, or -1 */
+        var p = i * 4, k = (d[p] << 16) | (d[p + 1] << 8) | d[p + 2], v = memo[k];
+        if (v !== undefined) return v;
+        var best = -1, bd = Infinity, c;
+        for (c = 0; c < list.length; c++) {
+          var r = list[c].rgb, a = Math.abs(d[p] - r[0]), b = Math.abs(d[p + 1] - r[1]), e = Math.abs(d[p + 2] - r[2]);
+          if (a <= tol && b <= tol && e <= tol && a + b + e < bd) { bd = a + b + e; best = c; }
+        }
+        return (memo[k] = best);
+      }
+      for (i = 0; i < n; i++) { var o = ownerOf(i); if (o >= 0) owned[o]++; }
+      for (i = 0; i < n; i++) {
+        if (!smooth[i] || seen[i]) continue;
+        run++;
+        var sp = 0; stack[sp++] = i; seen[i] = 1;
+        while (sp) {
+          var q = stack[--sp], qx = q % W, own = ownerOf(q);
+          if (own >= 0) per[own][run] = (per[own][run] || 0) + 1;
+          if (qx > 0 && smooth[q - 1] && !seen[q - 1]) { seen[q - 1] = 1; stack[sp++] = q - 1; }
+          if (qx < W - 1 && smooth[q + 1] && !seen[q + 1]) { seen[q + 1] = 1; stack[sp++] = q + 1; }
+          if (q >= W && smooth[q - W] && !seen[q - W]) { seen[q - W] = 1; stack[sp++] = q - W; }
+          if (q < n - W && smooth[q + W] && !seen[q + W]) { seen[q + W] = 1; stack[sp++] = q + W; }
+        }
+      }
+      return { per: per, owned: owned };
     }
 
     /* change one colour of the pair by lightness alone; offer it only if the new colour does not merge with any other mark or the background */
