@@ -1,6 +1,6 @@
-# Palette Tool · Through Their Eyes
+# Doppelhue · chart colour check
 
-The standalone palette and chart checker from [Through Their Eyes](https://fatduckzzz.github.io/through-their-eyes/), an interactive data story about colour vision deficiency (CVD). It runs entirely in your browser: no backend, no tracking, and images are never uploaded.
+Doppelhue (doppelgänger + hue: two colours that become each other's double) is the standalone palette and chart checker from [Through Their Eyes](https://fatduckzzz.github.io/through-their-eyes/), an interactive data story about colour vision deficiency (CVD). It runs entirely in your browser: no backend, no tracking, and images are never uploaded.
 
 Live: https://fatduckzzz.github.io/through-their-eyes-palette/
 

@@ -26,7 +26,7 @@ var I18N = {
     "ct.img.note": "Processed entirely in your browser — nothing is uploaded anywhere. Large images are resized for speed.",
     "ct.img.upload": "Upload image",
     "ct.kicker": "Colour-vision check",
-    "ct.lede": "Upload a chart. Every colour that marks data is compared with every other, from red to violet, pink and brown to grey and black, and the tool shows where the merging marks sit.",
+    "ct.lede": "Upload a chart. Every colour that marks data is compared with every other, from red to violet, pink and brown to grey and black, and Doppelhue shows where the merging marks sit.",
     "ct.next": "I get it now →",
     "ct.note": "Simulation is approximate, using standard dichromacy models. Best practice: never rely on colour alone — add labels, shapes, or patterns too.",
     "ct.presets": "Start from a known palette:",

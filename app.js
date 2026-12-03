@@ -440,7 +440,7 @@
     btn.className = 'btn ghost an-copy';
     btn.textContent = t('an.copy');
     btn.addEventListener('click', function () {
-      var lines = ['Colour-accessibility findings from an automated check of a design image.',
+      var lines = ['Colour-accessibility findings from Doppelhue, an automated check of a design image.',
                    'Pairs below come out near-identical under two colour-vision simulations (CIEDE2000, under 10 counts).', ''];
       if (result.colourOverloaded) {
         lines.push('- ' + result.categoricalCount + ' colours are carrying category information.');
@@ -638,7 +638,7 @@
     c.toBlob(function (blob) {
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
-      a.href = url; a.download = 'cvd-check-annotated.png';
+      a.href = url; a.download = 'doppelhue-annotated.png';
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }, 'image/png');

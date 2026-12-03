@@ -331,7 +331,7 @@
     /* ---------- export a plain-text accessibility report ---------- */
     function exportReport(){
       var lines=[];
-      lines.push('Through Their Eyes — '+t('ct.check.title'));
+      lines.push('Doppelhue — '+t('ct.check.title'));
       lines.push('');
       lines.push('Palette: '+palette.map(function(h){return h.toUpperCase();}).join(', '));
       lines.push('');
@@ -361,7 +361,7 @@
       if(R.close.length){ lines.push(''); lines.push(t('ct.all.head')); R.close.forEach(function(v){ lines.push('- '+who(v)); }); }
       var blob=new Blob([lines.join('\n')], {type:'text/plain'});
       var url=URL.createObjectURL(blob);
-      var a=document.createElement('a'); a.href=url; a.download='cvd-accessibility-report.txt';
+      var a=document.createElement('a'); a.href=url; a.download='doppelhue-report.txt';
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
     }
